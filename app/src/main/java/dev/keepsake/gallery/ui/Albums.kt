@@ -13,7 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -31,12 +32,15 @@ private class Utility(val glyph: Glyph, val name: String, val items: () -> List<
 fun AlbumsScreen(state: AppState, onOpen: (Collection) -> Unit) {
     val p = LocalPalette.current
     val media = state.media
+    // All images and all videos come first, then one album per folder.
     val albums = remember(media) {
-        media.asReversed().groupBy { it.bucket }.toList().sortedByDescending { it.second.size }
+        val everything = listOf<Pair<String, (Media) -> Boolean>>("All Images" to { !it.isVideo }, "All Videos" to { it.isVideo })
+        val folders = media.asReversed().groupBy { it.bucket }.toList().sortedByDescending { it.second.size }
+            .map { (name, _) -> name to { m: Media -> m.bucket == name } }
+        (everything + folders).map { (name, matches) -> Triple(name, matches, media.filter(matches)) }
     }
     val utilities = listOf(
         Utility(Glyph.Heart, "Favorites", { state.media.filter { it.id in state.favorites } }),
-        Utility(Glyph.Play, "Videos", { state.media.filter { it.isVideo } }),
         Utility(Glyph.Library, "Screenshots", { state.media.filter { it.path.contains("screenshot", true) || it.bucket.contains("screenshot", true) } }),
         Utility(Glyph.Sticker, "Photos with People", { state.media.filter { (state.index[it.id]?.faces ?: 0) > 0 } }),
         Utility(Glyph.TextScan, "Photos with Text", { state.media.filter { (state.index[it.id]?.text?.length ?: 0) > 20 } }),
@@ -49,9 +53,10 @@ fun AlbumsScreen(state: AppState, onOpen: (Collection) -> Unit) {
             GridCells.Fixed(2), Modifier.fillMaxSize().padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            items(albums, key = { it.first }) { (name, list) ->
-                Column(Modifier.tap { onOpen(Collection(name, { state.media.filter { it.bucket == name } })) }) {
-                    Thumb(list.first(), Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp)), 540)
+            itemsIndexed(albums, key = { i, album -> "$i:${album.first}" }) { _, (name, matches, list) ->
+                Column(Modifier.tap { onOpen(Collection(name, { state.media.filter(matches) })) }) {
+                    val cover = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp))
+                    if (list.isEmpty()) Box(cover.background(p.card)) else Thumb(list.last(), cover, 540)
                     Label(name, size = 15, maxLines = 1)
                     Label("${list.size}", size = 15, color = p.secondary)
                 }
@@ -84,6 +89,8 @@ fun CollectionScreen(collection: Collection, actions: MediaActions, onBack: () -
         Header(collection.title, "${items.size} items", onBack) {
             if (collection.isTrash && items.isNotEmpty()) TextButton("Restore All") { actions.restore(items) }
         }
-        PhotoGrid(items, { onOpen(items, it) }, Modifier.fillMaxSize())
+        // Open at the newest, which is at the bottom.
+        val grid = rememberLazyGridState(items.lastIndex.coerceAtLeast(0))
+        PhotoGrid(items, { onOpen(items, it) }, Modifier.fillMaxSize(), grid)
     }
 }

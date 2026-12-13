@@ -94,7 +94,7 @@ fun App(state: AppState) = KeepsakeTheme {
     Box(Modifier.fillMaxSize().background(p.background)) {
         if (!state.granted) {
             Column(Modifier.align(Alignment.Center).padding(32.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
-                Label("Keepsake", size = 34, weight = FontWeight.Bold)
+                Label("YourGallery", size = 34, weight = FontWeight.Bold)
                 Label("Allow access to your photos and videos. Everything stays on this phone.", color = p.secondary)
                 TextButton("Allow Access", bold = true) { ask.launch(context.mediaPermissions()) }
             }

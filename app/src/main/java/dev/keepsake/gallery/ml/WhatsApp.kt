@@ -18,7 +18,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 
 private const val PACK_ID = "keepsake"
-private const val PACK_NAME = "Keepsake"
+private const val PACK_NAME = "YourGallery"
 private const val TRAY = "tray.png"
 
 /** Builds the sticker pack in the sizes WhatsApp accepts: 512px WebP, at most 100 KB, 3 to 30 per pack. */
@@ -113,7 +113,7 @@ class StickerProvider : ContentProvider() {
             ).apply {
                 val version = File(WhatsApp.dir(context!!), TRAY).lastModified()
                 if (parts.size == 1 || parts[1] == PACK_ID)
-                    addRow(arrayOf<Any>(PACK_ID, PACK_NAME, "Keepsake", TRAY, "", "", "", "", "", "", version.toString(), 0, 0))
+                    addRow(arrayOf<Any>(PACK_ID, PACK_NAME, PACK_NAME, TRAY, "", "", "", "", "", "", version.toString(), 0, 0))
             }
             "stickers" -> MatrixCursor(arrayOf("sticker_file_name", "sticker_emoji", "sticker_accessibility_text")).apply {
                 if (parts.getOrNull(1) == PACK_ID) stickers().forEach { addRow(arrayOf<Any>(it.name, "🙂", "Photo sticker")) }

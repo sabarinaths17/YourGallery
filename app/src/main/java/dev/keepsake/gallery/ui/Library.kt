@@ -37,18 +37,17 @@ import kotlinx.coroutines.launch
 fun LibraryScreen(state: AppState, actions: MediaActions, onOpen: (List<Media>, Int) -> Unit) {
     var mode by remember { mutableStateOf(2) }
     var selection by remember { mutableStateOf<Set<Long>?>(null) }
-    val media = state.media
+    var filter by remember { mutableStateOf(0) }
+    val media = remember(state.media, filter) {
+        if (filter == 0) state.media else state.media.filter { it.isVideo == (filter == 2) }
+    }
     val grid = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     BackHandler(selection != null) { selection = null }
 
-    // Newest at the bottom, like the iPhone library: jump there once the photos have loaded.
-    var jumped by remember { mutableStateOf(false) }
-    LaunchedEffect(media.size) {
-        if (!jumped && media.isNotEmpty()) {
-            grid.scrollToItem(media.lastIndex)
-            jumped = true
-        }
+    // Newest at the bottom, like the iPhone library: jump there on load and when the filter changes.
+    LaunchedEffect(filter, media.isNotEmpty()) {
+        if (media.isNotEmpty()) grid.scrollToItem(media.lastIndex)
     }
 
     fun selected() = media.filter { it.id in selection.orEmpty() }
@@ -60,6 +59,10 @@ fun LibraryScreen(state: AppState, actions: MediaActions, onOpen: (List<Media>, 
     Column(Modifier.fillMaxSize()) {
         Header("Library", "${media.size} items") {
             TextButton(if (selection == null) "Select" else "Cancel") { selection = if (selection == null) emptySet() else null }
+        }
+        Segmented(listOf("All", "Images", "Videos"), filter, Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp)) {
+            filter = it
+            selection = null
         }
         Box(Modifier.weight(1f)) {
             if (mode == 2) {
@@ -85,7 +88,7 @@ fun LibraryScreen(state: AppState, actions: MediaActions, onOpen: (List<Media>, 
                     }
                 }
             }
-            if (selection == null) Segmented(listOf("Years", "Months", "All Photos"), mode, Modifier.align(Alignment.BottomCenter).padding(10.dp)) { mode = it }
+            if (selection == null) Segmented(listOf("Years", "Months", "All"), mode, Modifier.align(Alignment.BottomCenter).padding(10.dp)) { mode = it }
         }
         selection?.let { s ->
             val p = LocalPalette.current
