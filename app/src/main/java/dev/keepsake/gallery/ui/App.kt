@@ -57,8 +57,9 @@ class Viewing(val items: List<Media>, val start: Int, val isTrash: Boolean = fal
 
 /** Actions that need the system's confirmation dialog. */
 class MediaActions(
-    /** Moves to the trash, where the system keeps items for 30 days. */
+    /** Asks whether to move to the bin (kept 30 days) or delete for good. */
     val delete: (List<Media>, () -> Unit) -> Unit,
+    val moveToBin: (List<Media>, () -> Unit) -> Unit,
     val restore: (List<Media>, () -> Unit) -> Unit,
     val deleteForever: (List<Media>, () -> Unit) -> Unit,
     val share: (List<Media>) -> Unit,
@@ -94,10 +95,9 @@ fun App(state: AppState) = KeepsakeTheme {
             confirm.launch(IntentSenderRequest.Builder(request(list.take(BATCH).map { it.uri }).intentSender).build())
         }
         MediaActions(
-            delete = { list, done ->
-                if (list.isEmpty()) Unit
-                else if (Build.VERSION.SDK_INT >= 30) ask(list, done) { MediaStore.createTrashRequest(context.contentResolver, it, true) }
-                else pendingDelete = list to done
+            delete = { list, done -> if (list.isNotEmpty()) pendingDelete = list to done },
+            moveToBin = { list, done ->
+                if (Build.VERSION.SDK_INT >= 30 && list.isNotEmpty()) ask(list, done) { MediaStore.createTrashRequest(context.contentResolver, it, true) }
             },
             restore = { list, done ->
                 if (Build.VERSION.SDK_INT >= 30 && list.isNotEmpty()) ask(list, done) { MediaStore.createTrashRequest(context.contentResolver, it, false) }
@@ -184,20 +184,30 @@ fun App(state: AppState) = KeepsakeTheme {
         ) {
             lastViewing?.let { v -> key(v) { ViewerScreen(state, v, actions) { viewing = null } } }
         }
-        if (GridOptions.menuOpen) {
-            val rows = GridOptions.sizes.map { (count, name) ->
+        GridOptions.menu?.let { kind ->
+            var rows = GridOptions.sizesFor(kind).map { (count, name) ->
                 val label = if (count == 1) name else "$name  ·  $count across"
-                (if (count == GridOptions.columns) "✓  $label" else label) to { GridOptions.setColumns(context, count) }
-            } + ((if (GridOptions.fullPhoto) "Square tiles" else "Show whole photo") to { GridOptions.toggleFullPhoto(context) })
-            BackHandler { GridOptions.menuOpen = false }
-            ActionSheet("Grid view", rows) { GridOptions.menuOpen = false }
+                (if (count == GridOptions.columnsFor(kind)) "✓  $label" else label) to { GridOptions.setColumns(context, count, kind) }
+            }
+            if (kind == GridKind.Photos) {
+                rows = rows + ((if (GridOptions.fullPhoto) "Square tiles" else "Show whole photo") to { GridOptions.toggleFullPhoto(context) })
+            }
+            BackHandler { GridOptions.menu = null }
+            ActionSheet("Grid view", rows) { GridOptions.menu = null }
         }
         pendingDelete?.let { (list, done) ->
-            ActionSheet("Permanently delete ${list.size} item(s)? This cannot be undone.", listOf("Delete" to {
+            // Android 10 has no system bin, so deleting there is always permanent.
+            val choices = if (Build.VERSION.SDK_INT >= 30) listOf(
+                "Move to Bin" to { actions.moveToBin(list, done) },
+                "Delete Permanently" to { actions.deleteForever(list, done) },
+            ) else listOf("Delete Permanently" to {
                 list.forEach { runCatching { context.contentResolver.delete(it.uri, null, null) } }
                 state.refresh()
                 done()
-            })) { pendingDelete = null }
+            })
+            val what = if (list.size == 1) "this item" else "${list.size} items"
+            BackHandler { pendingDelete = null }
+            ActionSheet("Delete $what? The bin keeps items for 30 days.".takeIf { Build.VERSION.SDK_INT >= 30 } ?: "Delete $what? This cannot be undone.", choices) { pendingDelete = null }
         }
     }
 }

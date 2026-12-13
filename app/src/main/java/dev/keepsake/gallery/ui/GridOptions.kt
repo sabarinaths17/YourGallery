@@ -6,27 +6,53 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-/** How photo grids look. Shared by every grid and remembered between launches. */
-object GridOptions {
-    val sizes = listOf(1 to "Single", 3 to "Large", 4 to "Medium", 5 to "Small", 7 to "Smaller", 9 to "Tiny")
-    private const val DEFAULT = 5
+enum class GridKind { Photos, Albums, Stickers }
 
-    var columns by mutableIntStateOf(DEFAULT)
+/** How the grids look. Remembered between launches; photo grids everywhere share one setting. */
+object GridOptions {
+    private val sizes = listOf(1 to "Single", 3 to "Large", 4 to "Medium", 5 to "Small", 7 to "Smaller", 9 to "Tiny")
+    private val albumSizes = listOf(2 to "Large", 3 to "Medium", 4 to "Small")
+    private val stickerSizes = listOf(2 to "Large", 3 to "Medium", 4 to "Small", 5 to "Tiny")
+
+    var columns by mutableIntStateOf(5)
+        private set
+    var albumColumns by mutableIntStateOf(2)
+        private set
+    var stickerColumns by mutableIntStateOf(3)
         private set
     var fullPhoto by mutableStateOf(false)
         private set
-    var menuOpen by mutableStateOf(false)
+    /** Which grid's choices are on screen, if any. */
+    var menu by mutableStateOf<GridKind?>(null)
 
     private fun prefs(context: Context) = context.getSharedPreferences("grid", Context.MODE_PRIVATE)
 
     fun load(context: Context) {
-        columns = prefs(context).getInt("columns", DEFAULT)
+        columns = prefs(context).getInt("columns", columns)
+        albumColumns = prefs(context).getInt("albumColumns", albumColumns)
+        stickerColumns = prefs(context).getInt("stickerColumns", stickerColumns)
         fullPhoto = prefs(context).getBoolean("fullPhoto", false)
     }
 
-    fun setColumns(context: Context, value: Int) {
-        columns = value
-        prefs(context).edit().putInt("columns", value).apply()
+    fun sizesFor(kind: GridKind) = when (kind) {
+        GridKind.Photos -> sizes
+        GridKind.Albums -> albumSizes
+        GridKind.Stickers -> stickerSizes
+    }
+
+    fun columnsFor(kind: GridKind) = when (kind) {
+        GridKind.Photos -> columns
+        GridKind.Albums -> albumColumns
+        GridKind.Stickers -> stickerColumns
+    }
+
+    fun setColumns(context: Context, value: Int, kind: GridKind = GridKind.Photos) {
+        val key = when (kind) {
+            GridKind.Photos -> { columns = value; "columns" }
+            GridKind.Albums -> { albumColumns = value; "albumColumns" }
+            GridKind.Stickers -> { stickerColumns = value; "stickerColumns" }
+        }
+        prefs(context).edit().putInt(key, value).apply()
     }
 
     fun toggleFullPhoto(context: Context) {

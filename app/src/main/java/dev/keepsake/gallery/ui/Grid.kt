@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -62,8 +63,11 @@ import kotlin.math.abs
 @Composable
 fun Thumb(media: Media, modifier: Modifier = Modifier, px: Int = 320, scale: ContentScale = ContentScale.Crop) {
     val context = LocalContext.current
-    val bitmap by produceState<Bitmap?>(Images.cached(media, px), media.id, media.modified, px) {
-        if (value == null) value = Images.thumbnail(context, media, px)
+    // Keyed by photo, so a reused tile never keeps showing the previous picture.
+    val bitmap = key(media.id, media.modified) {
+        produceState<Bitmap?>(Images.cached(media, px), px) {
+            value = Images.thumbnail(context, media, px) ?: value
+        }.value
     }
     // Only pictures that had to be loaded fade in; cached ones show at once, so scrolling stays steady.
     val cached = remember(media.id, px) { Images.cached(media, px) != null }
@@ -210,7 +214,8 @@ fun PhotoGrid(
             val chosen = selection != null && m.id in selection
             val shrink by animateFloatAsState(if (chosen) 0.9f else 1f, spring(stiffness = Spring.StiffnessMedium), label = "chosen")
             Box(
-                Modifier.animateItem().aspectRatio(1f).graphicsLayer { scaleX = shrink; scaleY = shrink }.tap {
+                // Tiles glide into place but never fade: fading ones could be left stranded over the grid.
+                Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).aspectRatio(1f).graphicsLayer { scaleX = shrink; scaleY = shrink }.tap {
                     val chosen = currentSelection
                     if (chosen == null) onOpen(i) else report(if (m.id in chosen) chosen - m.id else chosen + m.id)
                 }

@@ -29,6 +29,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +73,12 @@ fun TextButton(text: String, modifier: Modifier = Modifier, bold: Boolean = fals
     Label(text, modifier.bounce(onClick).padding(8.dp), 17, if (bold) FontWeight.SemiBold else FontWeight.Normal, color)
 }
 
+/** The grid icon in a header that opens the layout choices. */
+@Composable
+fun ViewButton(onClick: () -> Unit) {
+    Icon(Glyph.Grid, Modifier.bounce(onClick).semantics { contentDescription = "View options" }.padding(8.dp), size = 22.dp)
+}
+
 /** The small rounded button that floats over photos. */
 @Composable
 fun Pill(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
@@ -107,7 +115,7 @@ fun ActionSheet(title: String, actions: List<Pair<String, () -> Unit>>, onDismis
                         Box(
                             Modifier.fillMaxWidth().tap { onDismiss(); run() }.padding(vertical = if (actions.size > 4) 10.dp else 16.dp),
                             Alignment.Center,
-                        ) { Label(name, size = 20, color = p.accent) }
+                        ) { Label(name, size = 20, color = if (name.startsWith("Delete")) Color(0xFFFF3B30) else p.accent) }
                     }
                 }
                 Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.card).bounce(onDismiss).padding(16.dp), Alignment.Center) {

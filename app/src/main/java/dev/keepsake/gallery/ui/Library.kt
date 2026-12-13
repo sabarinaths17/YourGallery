@@ -12,12 +12,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,18 +44,19 @@ fun LibraryScreen(state: AppState, actions: MediaActions, onOpen: (List<Media>, 
     val media = remember(state.media, filter) {
         if (filter == 0) state.media else state.media.filter { it.isVideo == (filter == 2) }
     }
-    val grid = rememberLazyGridState()
+    // Each filter has its own grid, so nothing of the previous one is carried over.
+    val grid = remember(filter) { LazyGridState(media.lastIndex.coerceAtLeast(0)) }
     val scope = rememberCoroutineScope()
     BackHandler(selection != null) { selection = null }
 
     // Newest at the bottom, like the iPhone library: jump there on load and when the filter changes.
-    LaunchedEffect(filter, media.isNotEmpty()) {
+    LaunchedEffect(grid, media.isNotEmpty()) {
         if (media.isNotEmpty()) grid.scrollToItem(media.lastIndex)
     }
 
     Column(Modifier.fillMaxSize()) {
         Header("Library", "${media.size} items") {
-            if (selection == null && mode == 2) TextButton("View") { GridOptions.menuOpen = true }
+            if (selection == null) ViewButton { mode = 2; GridOptions.menu = GridKind.Photos }
             TextButton(if (selection == null) "Select" else "Cancel") { selection = if (selection == null) emptySet() else null }
         }
         Segmented(listOf("All", "Images", "Videos"), filter, Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp)) {
@@ -64,7 +66,9 @@ fun LibraryScreen(state: AppState, actions: MediaActions, onOpen: (List<Media>, 
         Box(Modifier.weight(1f)) {
             Crossfade(mode, animationSpec = tween(220), label = "mode") { shownMode ->
                 if (shownMode == 2) {
-                    PhotoGrid(media, { onOpen(media, it) }, Modifier.fillMaxSize(), grid, selection) { selection = it }
+                    key(filter) {
+                        PhotoGrid(media, { onOpen(media, it) }, Modifier.fillMaxSize(), grid, selection) { selection = it }
+                    }
                 } else {
                     val format = remember(shownMode) { SimpleDateFormat(if (shownMode == 0) "yyyy" else "MMMM yyyy", Locale.getDefault()) }
                     val groups = remember(media, shownMode) {

@@ -88,6 +88,7 @@ fun StickersScreen() {
     }
     Column(Modifier.fillMaxSize()) {
         Header("Stickers", "${files.size} saved") {
+            ViewButton { GridOptions.menu = GridKind.Stickers }
             if (files.isNotEmpty()) TextButton(if (preparing) "Preparing…" else "Add to WhatsApp") {
                 val target = WhatsApp.installed(context)
                 when {
@@ -111,7 +112,7 @@ fun StickersScreen() {
             Modifier.padding(32.dp), color = LocalPalette.current.secondary,
         )
         LazyVerticalGrid(
-            GridCells.Fixed(3), Modifier.fillMaxSize().padding(12.dp),
+            GridCells.Fixed(GridOptions.stickerColumns), Modifier.fillMaxSize().padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(files, key = { it.name }) { file ->

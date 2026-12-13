@@ -53,9 +53,9 @@ fun AlbumsScreen(state: AppState, onOpen: (Collection) -> Unit) {
     )
 
     Column(Modifier.fillMaxSize()) {
-        Header("Albums")
+        Header("Albums") { ViewButton { GridOptions.menu = GridKind.Albums } }
         LazyVerticalGrid(
-            GridCells.Fixed(2), Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            GridCells.Fixed(GridOptions.albumColumns), Modifier.fillMaxSize().padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             itemsIndexed(albums, key = { i, album -> "$i:${album.first}" }) { _, (name, matches, list) ->
@@ -66,7 +66,7 @@ fun AlbumsScreen(state: AppState, onOpen: (Collection) -> Unit) {
                     Label("${list.size}", size = 15, color = p.secondary)
                 }
             }
-            item(span = { GridItemSpan(2) }) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 Column {
                     Label("Utilities", size = 22, weight = FontWeight.Bold)
                     utilities.forEach { u ->
@@ -99,7 +99,7 @@ fun CollectionScreen(collection: Collection, actions: MediaActions, onBack: () -
             else if (collection.isTrash && items.isNotEmpty()) {
                 TextButton("Empty Trash", color = Color(0xFFFF3B30)) { actions.deleteForever(items) {} }
             }
-            if (items.isNotEmpty() && selection == null) TextButton("View") { GridOptions.menuOpen = true }
+            if (items.isNotEmpty() && selection == null) ViewButton { GridOptions.menu = GridKind.Photos }
             if (items.isNotEmpty()) TextButton(if (selection == null) "Select" else "Cancel") {
                 selection = if (selection == null) emptySet() else null
             }

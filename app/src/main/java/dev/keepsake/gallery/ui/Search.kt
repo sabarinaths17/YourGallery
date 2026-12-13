@@ -45,7 +45,9 @@ fun SearchScreen(state: AppState, actions: MediaActions, onOpen: (List<Media>, I
     var selection by remember { mutableStateOf<Set<Long>?>(null) }
     BackHandler(selection != null) { selection = null }
     Column(Modifier.fillMaxSize()) {
-        Header("Search", state.indexing?.let { (done, total) -> "Reading photos: $done of $total" } ?: "")
+        Header("Search", state.indexing?.let { (done, total) -> "Reading photos: $done of $total" } ?: "") {
+            ViewButton { GridOptions.menu = GridKind.Photos }
+        }
         Row(
             Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(p.card).padding(10.dp),
             Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
