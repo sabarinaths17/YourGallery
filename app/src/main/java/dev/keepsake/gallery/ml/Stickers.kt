@@ -1,0 +1,95 @@
+package dev.keepsake.gallery.ml
+
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
+import java.io.File
+import kotlin.math.cos
+import kotlin.math.sin
+
+enum class Effect(val label: String) { Original("Original"), Outline("Outline"), Comic("Comic"), Puffy("Puffy"), Mono("Mono") }
+
+object Stickers {
+    private fun dir(context: Context) = File(context.filesDir, "stickers").apply { mkdirs() }
+
+    fun list(context: Context): List<File> = dir(context).listFiles()?.sortedByDescending { it.name }.orEmpty()
+
+    fun load(file: File): Bitmap? = BitmapFactory.decodeFile(file.path)
+
+    fun save(context: Context, bitmap: Bitmap): File {
+        val file = File(dir(context), "${System.currentTimeMillis()}.png")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return file
+    }
+
+    fun render(source: Bitmap, effect: Effect): Bitmap {
+        val longest = maxOf(source.width, source.height)
+        val cut = if (longest <= 1200) source else
+            Bitmap.createScaledBitmap(source, source.width * 1200 / longest, source.height * 1200 / longest, true)
+        val border = (maxOf(cut.width, cut.height) * 0.035f).coerceAtLeast(4f)
+        val pad = (border * 2.5f).toInt()
+        val out = Bitmap.createBitmap(cut.width + pad * 2, cut.height + pad * 2, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val alpha = cut.extractAlpha()
+        fun ring(radius: Float, color: Int) {
+            paint.color = color
+            for (i in 0 until 36) {
+                val a = i * Math.PI / 18
+                canvas.drawBitmap(alpha, pad + (radius * cos(a)).toFloat(), pad + (radius * sin(a)).toFloat(), paint)
+            }
+        }
+        when (effect) {
+            Effect.Outline -> ring(border, Color.WHITE)
+            Effect.Comic -> { ring(border * 1.7f, Color.BLACK); ring(border, Color.WHITE) }
+            Effect.Puffy -> {
+                paint.setShadowLayer(border * 1.4f, 0f, border, 0x66000000)
+                paint.color = Color.WHITE
+                canvas.drawBitmap(alpha, pad.toFloat(), pad.toFloat(), paint)
+                paint.clearShadowLayer()
+                ring(border * 0.8f, Color.WHITE)
+            }
+            else -> Unit
+        }
+        paint.color = Color.BLACK
+        if (effect == Effect.Mono) paint.colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+        if (effect == Effect.Comic) paint.colorFilter = ColorMatrixColorFilter(
+            ColorMatrix().apply {
+                setSaturation(1.7f)
+                postConcat(ColorMatrix(floatArrayOf(1.25f, 0f, 0f, 0f, -24f, 0f, 1.25f, 0f, 0f, -24f, 0f, 0f, 1.25f, 0f, -24f, 0f, 0f, 0f, 1f, 0f)))
+            }
+        )
+        canvas.drawBitmap(cut, pad.toFloat(), pad.toFloat(), paint)
+        alpha.recycle()
+        return out
+    }
+
+    fun share(context: Context, file: File) {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+        val send = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        send.clipData = android.content.ClipData.newRawUri(null, uri)
+        context.startActivity(Intent.createChooser(send, "Share"))
+    }
+
+    /** Writes a PNG into Pictures/Keepsake so it shows up in the library. */
+    fun export(context: Context, bitmap: Bitmap): Boolean = runCatching {
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "Keepsake_${System.currentTimeMillis()}.png")
+            put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Keepsake")
+        }
+        val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
+        context.contentResolver.openOutputStream(uri)!!.use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }.isSuccess
+}

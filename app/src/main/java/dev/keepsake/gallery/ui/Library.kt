@@ -1,0 +1,99 @@
+package dev.keepsake.gallery.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import dev.keepsake.gallery.AppState
+import dev.keepsake.gallery.data.Media
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.launch
+
+@Composable
+fun LibraryScreen(state: AppState, actions: MediaActions, onOpen: (List<Media>, Int) -> Unit) {
+    var mode by remember { mutableStateOf(2) }
+    var selection by remember { mutableStateOf<Set<Long>?>(null) }
+    val media = state.media
+    val grid = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    BackHandler(selection != null) { selection = null }
+
+    // Newest at the bottom, like the iPhone library: jump there once the photos have loaded.
+    var jumped by remember { mutableStateOf(false) }
+    LaunchedEffect(media.size) {
+        if (!jumped && media.isNotEmpty()) {
+            grid.scrollToItem(media.lastIndex)
+            jumped = true
+        }
+    }
+
+    fun selected() = media.filter { it.id in selection.orEmpty() }
+    fun toggle(m: Media) {
+        val now = selection.orEmpty()
+        selection = if (m.id in now) now - m.id else now + m.id
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Header("Library", "${media.size} items") {
+            TextButton(if (selection == null) "Select" else "Cancel") { selection = if (selection == null) emptySet() else null }
+        }
+        Box(Modifier.weight(1f)) {
+            if (mode == 2) {
+                PhotoGrid(media, { onOpen(media, it) }, Modifier.fillMaxSize(), grid, selection, ::toggle)
+            } else {
+                val format = remember(mode) { SimpleDateFormat(if (mode == 0) "yyyy" else "MMMM yyyy", Locale.getDefault()) }
+                val groups = remember(media, mode) {
+                    media.asReversed().groupBy { format.format(Date(it.taken)) }.toList()
+                }
+                LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(groups, key = { it.first }) { (title, list) ->
+                        Box(
+                            Modifier.padding(horizontal = 14.dp).fillMaxWidth().aspectRatio(1.3f).clip(RoundedCornerShape(16.dp))
+                                .tap {
+                                    val at = media.indexOfFirst { it.id == list.last().id }
+                                    mode = 2
+                                    scope.launch { grid.scrollToItem(at.coerceAtLeast(0)) }
+                                }
+                        ) {
+                            Thumb(list[list.size / 2], Modifier.fillMaxSize(), 1080)
+                            Label(title, Modifier.padding(14.dp), 24, FontWeight.Bold, Color.White)
+                        }
+                    }
+                }
+            }
+            if (selection == null) Segmented(listOf("Years", "Months", "All Photos"), mode, Modifier.align(Alignment.BottomCenter).padding(10.dp)) { mode = it }
+        }
+        selection?.let { s ->
+            val p = LocalPalette.current
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Icon(Glyph.Share, Modifier.tap { actions.share(selected()) })
+                Label(if (s.isEmpty()) "Select Items" else "${s.size} Selected", weight = FontWeight.SemiBold, color = p.text)
+                Icon(Glyph.Trash, Modifier.tap { actions.delete(selected()); selection = null })
+            }
+        }
+    }
+}
