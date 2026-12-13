@@ -3,6 +3,8 @@ package dev.keepsake.gallery.ui
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -23,10 +25,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,15 +52,34 @@ import dev.keepsake.gallery.ml.Effect
 import dev.keepsake.gallery.ml.Placement
 import dev.keepsake.gallery.ml.Stickers
 import dev.keepsake.gallery.ml.Template
+import dev.keepsake.gallery.ml.WhatsApp
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun StickersScreen() {
     val context = LocalContext.current
     var version by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    var preparing by remember { mutableStateOf(false) }
+    fun say(message: String) = Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+    val whatsApp = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val error = result.data?.getStringExtra("validation_error")
+        if (error != null) {
+            android.util.Log.e("Keepsake", "WhatsApp rejected the pack: $error")
+            say("WhatsApp rejected the pack: $error")
+        }
+    }
     val files = remember(version) { Stickers.list(context) }
     var open by remember { mutableStateOf<File?>(null) }
     BackHandler(open != null) { open = null; version++ }
+
+    // Keep the WhatsApp pack in step with added, deleted and restyled stickers.
+    LaunchedEffect(version) {
+        withContext(Dispatchers.Default) { runCatching { WhatsApp.refresh(context) } }
+    }
 
     val selected = open
     if (selected != null) {
@@ -64,7 +87,25 @@ fun StickersScreen() {
         return
     }
     Column(Modifier.fillMaxSize()) {
-        Header("Stickers", "${files.size} saved")
+        Header("Stickers", "${files.size} saved") {
+            if (files.isNotEmpty()) TextButton(if (preparing) "Preparing…" else "Add to WhatsApp") {
+                val target = WhatsApp.installed(context)
+                when {
+                    preparing -> Unit
+                    target == null -> say("WhatsApp isn't installed")
+                    files.size < WhatsApp.MINIMUM -> say("WhatsApp needs at least ${WhatsApp.MINIMUM} stickers. Make ${WhatsApp.MINIMUM - files.size} more.")
+                    else -> {
+                        preparing = true
+                        scope.launch {
+                            val built = runCatching { withContext(Dispatchers.Default) { WhatsApp.build(context) } }
+                            preparing = false
+                            built.mapCatching { whatsApp.launch(WhatsApp.addIntent(context, target)) }
+                                .onFailure { say("Couldn't add to WhatsApp: ${it.message}") }
+                        }
+                    }
+                }
+            }
+        }
         if (files.isEmpty()) Label(
             "Open a photo, then press and hold a person or object to lift it into a sticker.",
             Modifier.padding(32.dp), color = LocalPalette.current.secondary,
@@ -88,7 +129,7 @@ private fun StickerEditor(file: File, onClose: () -> Unit) {
     val context = LocalContext.current
     val p = LocalPalette.current
     val cut = remember(file) { Stickers.load(file) } ?: return
-    var effect by remember { mutableStateOf(Effect.Outline) }
+    var effect by remember { mutableStateOf(Stickers.effectOf(context, file)) }
     var template by remember { mutableStateOf<Template?>(null) }
     var text by remember { mutableStateOf("") }
     var place by remember { mutableStateOf(Placement()) }
@@ -127,7 +168,7 @@ private fun StickerEditor(file: File, onClose: () -> Unit) {
             )
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
                 Effect.entries.forEach { e ->
-                    TextButton(e.label, bold = e == effect, color = if (e == effect) p.accent else p.secondary) { effect = e }
+                    TextButton(e.label, bold = e == effect, color = if (e == effect) p.accent else p.secondary) { effect = e; Stickers.setEffect(context, file, e) }
                 }
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
@@ -138,8 +179,9 @@ private fun StickerEditor(file: File, onClose: () -> Unit) {
                     }
                 }
             }
-            Row(Modifier.padding(12.dp), Arrangement.spacedBy(32.dp)) {
-                TextButton("Share", bold = true) { Stickers.share(context, Stickers.save(context, output())) }
+            Row(Modifier.padding(12.dp), Arrangement.spacedBy(20.dp)) {
+                TextButton("Share", bold = true) { Stickers.share(context, Stickers.temp(context, output())) }
+                TextButton("Instagram Story", bold = true) { if (!Stickers.instagramStory(context, output())) say("Couldn't open Instagram") }
                 TextButton("Save to Photos", bold = true) { say(if (Stickers.export(context, output())) "Saved" else "Couldn't save") }
             }
         }

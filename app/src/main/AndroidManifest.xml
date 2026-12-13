@@ -5,6 +5,12 @@
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
+    <queries>
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+        <package android:name="com.instagram.android" />
+    </queries>
+
     <application
         android:label="Keepsake"
         android:icon="@mipmap/ic_launcher"
@@ -29,6 +35,11 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/paths" />
         </provider>
+        <provider
+            android:name=".ml.StickerProvider"
+            android:authorities="${applicationId}.stickers"
+            android:exported="true"
+            android:readPermission="com.whatsapp.sticker.READ" />
         <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="subject_segment" />
     </application>
 </manifest>

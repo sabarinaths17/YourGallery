@@ -146,7 +146,7 @@ private fun LiftedPanel(cut: Bitmap, onClose: () -> Unit) {
         Image(cut.asImageBitmap(), "Lifted subject", Modifier.weight(1f, fill = false).fillMaxWidth(), contentScale = ContentScale.Fit)
         Row(Modifier.padding(top = 24.dp), Arrangement.spacedBy(10.dp)) {
             Pill("Add Sticker") { Stickers.save(context, cut); context.toast("Added to Stickers"); onClose() }
-            Pill("Share") { Stickers.share(context, Stickers.save(context, cut)) }
+            Pill("Share") { Stickers.share(context, Stickers.temp(context, cut)) }
             Pill("Save to Photos") { context.toast(if (Stickers.export(context, cut)) "Saved" else "Couldn't save"); onClose() }
         }
     }

@@ -26,6 +26,36 @@ object Stickers {
 
     fun load(file: File): Bitmap? = BitmapFactory.decodeFile(file.path)
 
+    private fun prefs(context: Context) = context.getSharedPreferences("stickers", Context.MODE_PRIVATE)
+
+    fun effectOf(context: Context, file: File): Effect =
+        Effect.entries.firstOrNull { it.name == prefs(context).getString(file.name, null) } ?: Effect.Original
+
+    fun setEffect(context: Context, file: File, effect: Effect) = prefs(context).edit().putString(file.name, effect.name).apply()
+
+    /** A throwaway copy for sharing, so it does not show up as a new sticker. */
+    fun temp(context: Context, bitmap: Bitmap): File {
+        val dir = File(context.filesDir, "shared").apply { mkdirs() }
+        dir.listFiles()?.sortedByDescending { it.name }?.drop(5)?.forEach { it.delete() }
+        val file = File(dir, "${System.currentTimeMillis()}.png")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return file
+    }
+
+    /** Opens a new Instagram Story with the picture on it. Returns false if Instagram won't take it. */
+    fun instagramStory(context: Context, bitmap: Bitmap): Boolean = runCatching {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", temp(context, bitmap))
+        context.grantUriPermission("com.instagram.android", uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        context.startActivity(
+            Intent("com.instagram.share.ADD_TO_STORY").setPackage("com.instagram.android").setType("image/png")
+                .putExtra("interactive_asset_uri", uri)
+                .putExtra("top_background_color", "#5856D6")
+                .putExtra("bottom_background_color", "#FF9500")
+                .putExtra("source_application", context.packageName)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        )
+    }.isSuccess
+
     fun save(context: Context, bitmap: Bitmap): File {
         val file = File(dir(context), "${System.currentTimeMillis()}.png")
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
