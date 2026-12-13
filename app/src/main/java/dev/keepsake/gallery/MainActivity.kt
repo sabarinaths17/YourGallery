@@ -8,11 +8,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import dev.keepsake.gallery.ui.App
+import dev.keepsake.gallery.ui.GridOptions
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        GridOptions.load(applicationContext)
         val state = (application.let { lastState }) ?: AppState(applicationContext).also { lastState = it }
         setContent { App(state) }
     }

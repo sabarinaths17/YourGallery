@@ -1,5 +1,10 @@
 package dev.keepsake.gallery.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -63,13 +68,13 @@ fun Modifier.tap(onClick: () -> Unit): Modifier =
 
 @Composable
 fun TextButton(text: String, modifier: Modifier = Modifier, bold: Boolean = false, color: Color = LocalPalette.current.accent, onClick: () -> Unit) {
-    Label(text, modifier.tap(onClick).padding(8.dp), 17, if (bold) FontWeight.SemiBold else FontWeight.Normal, color)
+    Label(text, modifier.bounce(onClick).padding(8.dp), 17, if (bold) FontWeight.SemiBold else FontWeight.Normal, color)
 }
 
 /** The small rounded button that floats over photos. */
 @Composable
 fun Pill(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(modifier.clip(RoundedCornerShape(50)).background(Color(0x99333336)).tap(onClick).padding(horizontal = 14.dp, vertical = 8.dp)) {
+    Box(modifier.clip(RoundedCornerShape(50)).background(Color(0x99333336)).bounce(onClick).padding(horizontal = 14.dp, vertical = 8.dp)) {
         Label(text, size = 15, weight = FontWeight.SemiBold, color = Color.White)
     }
 }
@@ -80,7 +85,8 @@ fun Segmented(options: List<String>, selected: Int, modifier: Modifier = Modifie
     Row(modifier.clip(RoundedCornerShape(50)).background(p.bar).border(0.5.dp, p.separator, RoundedCornerShape(50)).padding(3.dp)) {
         options.forEachIndexed { i, option ->
             Box(
-                Modifier.clip(RoundedCornerShape(50)).background(if (i == selected) p.accent else Color.Transparent)
+                Modifier.clip(RoundedCornerShape(50))
+                    .background(animateColorAsState(if (i == selected) p.accent else Color.Transparent, label = "segment").value)
                     .tap { onSelect(i) }.padding(horizontal = 18.dp, vertical = 7.dp),
                 Alignment.Center,
             ) { Label(option, size = 13, weight = FontWeight.SemiBold, color = if (i == selected) Color.White else p.text) }
@@ -91,16 +97,22 @@ fun Segmented(options: List<String>, selected: Int, modifier: Modifier = Modifie
 @Composable
 fun ActionSheet(title: String, actions: List<Pair<String, () -> Unit>>, onDismiss: () -> Unit) {
     val p = LocalPalette.current
-    Box(Modifier.fillMaxSize().background(Color(0x66000000)).tap(onDismiss).navigationBarsPadding(), Alignment.BottomCenter) {
-        Column(Modifier.padding(10.dp), Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.card).tap {}) {
-                Label(title, Modifier.align(Alignment.CenterHorizontally).padding(12.dp), 13, color = p.secondary)
-                actions.forEach { (name, run) ->
-                    Box(Modifier.fillMaxWidth().tap { onDismiss(); run() }.padding(16.dp), Alignment.Center) { Label(name, size = 20, color = p.accent) }
+    Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
+        Appear(fadeIn(), Modifier.fillMaxSize()) { Box(Modifier.fillMaxSize().background(Color(0x66000000)).tap(onDismiss)) }
+        Appear(slideInVertically(spring(stiffness = Spring.StiffnessMediumLow)) { it }) {
+            Column(Modifier.navigationBarsPadding().padding(10.dp), Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.card).tap {}) {
+                    Label(title, Modifier.align(Alignment.CenterHorizontally).padding(12.dp), 13, color = p.secondary)
+                    actions.forEach { (name, run) ->
+                        Box(
+                            Modifier.fillMaxWidth().tap { onDismiss(); run() }.padding(vertical = if (actions.size > 4) 10.dp else 16.dp),
+                            Alignment.Center,
+                        ) { Label(name, size = 20, color = p.accent) }
+                    }
                 }
-            }
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.card).tap(onDismiss).padding(16.dp), Alignment.Center) {
-                Label("Cancel", size = 20, weight = FontWeight.SemiBold, color = p.accent)
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.card).bounce(onDismiss).padding(16.dp), Alignment.Center) {
+                    Label("Cancel", size = 20, weight = FontWeight.SemiBold, color = p.accent)
+                }
             }
         }
     }

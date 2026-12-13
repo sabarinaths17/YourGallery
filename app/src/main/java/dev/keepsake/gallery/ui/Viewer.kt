@@ -1,5 +1,17 @@
 package dev.keepsake.gallery.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -105,7 +117,7 @@ fun ViewerScreen(state: AppState, viewing: Viewing, actions: MediaActions, onClo
             if (m.isVideo) VideoPage(m, active)
             else PhotoPage(m, active, textMode && active, { chrome = !chrome }, { zoomed = it }) { lifted = it }
         }
-        if (chrome) {
+        AnimatedVisibility(chrome, enter = fadeIn(), exit = fadeOut()) {
             Row(
                 Modifier.fillMaxWidth().background(Color(0xB3000000)).statusBarsPadding().padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -117,22 +129,35 @@ fun ViewerScreen(state: AppState, viewing: Viewing, actions: MediaActions, onClo
                 }
                 if (!current.isVideo) Icon(Glyph.TextScan, Modifier.tap { textMode = !textMode }, if (textMode) Color(0xFF0A84FF) else Color.White)
             }
+        }
+        AnimatedVisibility(chrome, Modifier.align(Alignment.BottomCenter), fadeIn(), fadeOut()) {
             Row(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xB3000000)).navigationBarsPadding().padding(16.dp),
+                Modifier.fillMaxWidth().background(Color(0xB3000000)).navigationBarsPadding().padding(16.dp),
                 Arrangement.SpaceBetween,
             ) {
-                Icon(Glyph.Share, Modifier.tap { actions.share(listOf(current)) }, Color.White)
-                if (viewing.isTrash) TextButton("Restore", color = Color.White) { actions.restore(listOf(current)) }
+                Icon(Glyph.Share, Modifier.bounce { actions.share(listOf(current)) }, Color.White)
+                if (viewing.isTrash) {
+                    TextButton("Restore", color = Color.White) { actions.restore(listOf(current)) {} }
+                    TextButton("Delete Forever", color = Color(0xFFFF453A)) { actions.deleteForever(listOf(current)) {} }
+                }
                 else {
                     val favorite = current.id in state.favorites
-                    Icon(Glyph.Heart, Modifier.tap { state.toggleFavorite(current) }, Color.White, filled = favorite)
-                    Icon(Glyph.Info, Modifier.tap { info = !info }, Color.White)
-                    Icon(Glyph.Trash, Modifier.tap { actions.delete(listOf(current)) }, Color.White)
+                    Icon(Glyph.Heart, Modifier.bounce { state.toggleFavorite(current) }, Color.White, filled = favorite)
+                    Icon(Glyph.Info, Modifier.bounce { info = !info }, Color.White)
+                    Icon(Glyph.Trash, Modifier.bounce { actions.delete(listOf(current)) {} }, Color.White)
                 }
             }
         }
-        if (info) InfoPanel(current, state.index[current.id]?.text.orEmpty(), Modifier.align(Alignment.BottomCenter)) { info = false }
-        lifted?.let { LiftedPanel(it) { lifted = null } }
+        AnimatedVisibility(info, Modifier.align(Alignment.BottomCenter), slideInVertically { it }, slideOutVertically { it }) {
+            InfoPanel(current, state.index[current.id]?.text.orEmpty(), Modifier) { info = false }
+        }
+        var lastLifted by remember { mutableStateOf<Bitmap?>(null) }
+        lifted?.let { lastLifted = it }
+        AnimatedVisibility(
+            lifted != null,
+            enter = fadeIn() + scaleIn(spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow), initialScale = 0.7f),
+            exit = fadeOut() + scaleOut(targetScale = 0.85f),
+        ) { lastLifted?.let { LiftedPanel(it) { lifted = null } } }
     }
 }
 
@@ -269,7 +294,18 @@ private fun PhotoPage(
                 .pointerInput(m.id, image) {
                     detectTapGestures(
                         onTap = { onTap() },
-                        onDoubleTap = { scale = if (scale > 1f) 1f else 2.5f; pan = Offset.Zero; onZoom(scale > 1f) },
+                        onDoubleTap = {
+                            val from = scale
+                            val to = if (scale > 1f) 1f else 2.5f
+                            val start = pan
+                            onZoom(to > 1f)
+                            scope.launch {
+                                animate(0f, 1f, animationSpec = tween(260, easing = FastOutSlowInEasing)) { t, _ ->
+                                    scale = from + (to - from) * t
+                                    pan = start * (1f - t)
+                                }
+                            }
+                        },
                         onLongPress = { lift(it) },
                     )
                 }

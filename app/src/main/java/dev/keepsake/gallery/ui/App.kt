@@ -1,9 +1,26 @@
 package dev.keepsake.gallery.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.key
+import androidx.compose.ui.unit.IntOffset
 import android.app.Activity
 import android.content.Intent
 import android.os.Build
 import android.provider.MediaStore
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -40,10 +57,15 @@ class Viewing(val items: List<Media>, val start: Int, val isTrash: Boolean = fal
 
 /** Actions that need the system's confirmation dialog. */
 class MediaActions(
-    val delete: (List<Media>) -> Unit,
-    val restore: (List<Media>) -> Unit,
+    /** Moves to the trash, where the system keeps items for 30 days. */
+    val delete: (List<Media>, () -> Unit) -> Unit,
+    val restore: (List<Media>, () -> Unit) -> Unit,
+    val deleteForever: (List<Media>, () -> Unit) -> Unit,
     val share: (List<Media>) -> Unit,
 )
+
+// Android refuses very large requests in one go.
+private const val BATCH = 2000
 
 @Composable
 fun App(state: AppState) = KeepsakeTheme {
@@ -52,28 +74,36 @@ fun App(state: AppState) = KeepsakeTheme {
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         state.granted = context.hasAccess(); state.refresh()
     }
+    var afterConfirm by remember { mutableStateOf<(() -> Unit)?>(null) }
     val confirm = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
-        if (it.resultCode == Activity.RESULT_OK) state.refresh()
+        if (it.resultCode == Activity.RESULT_OK) {
+            state.refresh()
+            afterConfirm?.invoke()
+        }
+        afterConfirm = null
     }
     var tab by remember { mutableStateOf(0) }
     var open by remember { mutableStateOf<Collection?>(null) }
     var viewing by remember { mutableStateOf<Viewing?>(null) }
-    var pendingDelete by remember { mutableStateOf<List<Media>?>(null) }
+    var pendingDelete by remember { mutableStateOf<Pair<List<Media>, () -> Unit>?>(null) }
 
     val actions = remember {
+        fun ask(list: List<Media>, done: () -> Unit, request: (List<android.net.Uri>) -> android.app.PendingIntent) {
+            if (list.size > BATCH) Toast.makeText(context, "Doing the first $BATCH; repeat for the rest.", Toast.LENGTH_LONG).show()
+            afterConfirm = done
+            confirm.launch(IntentSenderRequest.Builder(request(list.take(BATCH).map { it.uri }).intentSender).build())
+        }
         MediaActions(
-            delete = { list ->
+            delete = { list, done ->
                 if (list.isEmpty()) Unit
-                else if (Build.VERSION.SDK_INT >= 30) {
-                    val request = MediaStore.createTrashRequest(context.contentResolver, list.map { it.uri }, true)
-                    confirm.launch(IntentSenderRequest.Builder(request.intentSender).build())
-                } else pendingDelete = list
+                else if (Build.VERSION.SDK_INT >= 30) ask(list, done) { MediaStore.createTrashRequest(context.contentResolver, it, true) }
+                else pendingDelete = list to done
             },
-            restore = { list ->
-                if (Build.VERSION.SDK_INT >= 30 && list.isNotEmpty()) {
-                    val request = MediaStore.createTrashRequest(context.contentResolver, list.map { it.uri }, false)
-                    confirm.launch(IntentSenderRequest.Builder(request.intentSender).build())
-                }
+            restore = { list, done ->
+                if (Build.VERSION.SDK_INT >= 30 && list.isNotEmpty()) ask(list, done) { MediaStore.createTrashRequest(context.contentResolver, it, false) }
+            },
+            deleteForever = { list, done ->
+                if (Build.VERSION.SDK_INT >= 30 && list.isNotEmpty()) ask(list, done) { MediaStore.createDeleteRequest(context.contentResolver, it) }
             },
             share = { list ->
                 if (list.isNotEmpty()) {
@@ -85,7 +115,8 @@ fun App(state: AppState) = KeepsakeTheme {
                         send.type = if (list[0].isVideo) "video/*" else "image/*"
                         send.putExtra(Intent.EXTRA_STREAM, list[0].uri)
                     }
-                    context.startActivity(Intent.createChooser(send, "Share"))
+                    runCatching { context.startActivity(Intent.createChooser(send, "Share")) }
+                        .onFailure { Toast.makeText(context, "Too many to share at once. Select fewer.", Toast.LENGTH_LONG).show() }
                 }
             },
         )
@@ -102,21 +133,40 @@ fun App(state: AppState) = KeepsakeTheme {
         }
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
-                val current = open
-                when {
-                    current != null -> CollectionScreen(current, actions, { open = null }) { list, i -> viewing = Viewing(list, i, current.isTrash) }
-                    tab == 0 -> LibraryScreen(state, actions) { list, i -> viewing = Viewing(list, i) }
-                    tab == 1 -> AlbumsScreen(state) { open = it }
-                    tab == 2 -> StickersScreen()
-                    else -> SearchScreen(state) { list, i -> viewing = Viewing(list, i) }
+                AnimatedContent(
+                    tab to open,
+                    transitionSpec = {
+                        val slide = tween<IntOffset>(320, easing = FastOutSlowInEasing)
+                        val before = initialState
+                        val after = targetState
+                        when {
+                            // Opening an album pushes in from the right; going back pops it out again.
+                            before.first == after.first && after.second != null ->
+                                slideInHorizontally(slide) { it } togetherWith slideOutHorizontally(slide) { -it / 4 }
+                            before.first == after.first ->
+                                slideInHorizontally(slide) { -it / 4 } togetherWith slideOutHorizontally(slide) { it }
+                            else -> fadeIn(tween(220)) togetherWith fadeOut(tween(120))
+                        }
+                    },
+                    label = "screen",
+                ) { (shownTab, current) ->
+                    Box(Modifier.fillMaxSize().background(p.background)) {
+                        when {
+                            current != null -> CollectionScreen(current, actions, { open = null }) { list, i -> viewing = Viewing(list, i, current.isTrash) }
+                            shownTab == 0 -> LibraryScreen(state, actions) { list, i -> viewing = Viewing(list, i) }
+                            shownTab == 1 -> AlbumsScreen(state) { open = it }
+                            shownTab == 2 -> StickersScreen()
+                            else -> SearchScreen(state, actions) { list, i -> viewing = Viewing(list, i) }
+                        }
+                    }
                 }
             }
             Box(Modifier.fillMaxWidth().height(0.5.dp).background(p.separator))
             Row(Modifier.fillMaxWidth().background(p.bar).navigationBarsPadding().padding(top = 6.dp, bottom = 4.dp)) {
                 listOf(Glyph.Library to "Library", Glyph.Albums to "Albums", Glyph.Sticker to "Stickers", Glyph.Search to "Search")
                     .forEachIndexed { i, (glyph, name) ->
-                        val color = if (tab == i) p.accent else p.secondary
-                        Column(Modifier.weight(1f).tap { tab = i; open = null }, horizontalAlignment = Alignment.CenterHorizontally) {
+                        val color by animateColorAsState(if (tab == i) p.accent else p.secondary, label = "tab")
+                        Column(Modifier.weight(1f).bounce { tab = i; open = null }, horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(glyph, color = color)
                             Label(name, size = 10, weight = FontWeight.Medium, color = color)
                         }
@@ -124,11 +174,29 @@ fun App(state: AppState) = KeepsakeTheme {
             }
         }
         BackHandler(open != null) { open = null }
-        viewing?.let { v -> ViewerScreen(state, v, actions) { viewing = null } }
-        pendingDelete?.let { list ->
+        // Remember the last photo set so the viewer can animate away after it is closed.
+        var lastViewing by remember { mutableStateOf<Viewing?>(null) }
+        viewing?.let { lastViewing = it }
+        AnimatedVisibility(
+            viewing != null,
+            enter = fadeIn(tween(200)) + scaleIn(spring(stiffness = Spring.StiffnessMediumLow), initialScale = 0.85f),
+            exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.9f),
+        ) {
+            lastViewing?.let { v -> key(v) { ViewerScreen(state, v, actions) { viewing = null } } }
+        }
+        if (GridOptions.menuOpen) {
+            val rows = GridOptions.sizes.map { (count, name) ->
+                val label = if (count == 1) name else "$name  ·  $count across"
+                (if (count == GridOptions.columns) "✓  $label" else label) to { GridOptions.setColumns(context, count) }
+            } + ((if (GridOptions.fullPhoto) "Square tiles" else "Show whole photo") to { GridOptions.toggleFullPhoto(context) })
+            BackHandler { GridOptions.menuOpen = false }
+            ActionSheet("Grid view", rows) { GridOptions.menuOpen = false }
+        }
+        pendingDelete?.let { (list, done) ->
             ActionSheet("Permanently delete ${list.size} item(s)? This cannot be undone.", listOf("Delete" to {
                 list.forEach { runCatching { context.contentResolver.delete(it.uri, null, null) } }
                 state.refresh()
+                done()
             })) { pendingDelete = null }
         }
     }

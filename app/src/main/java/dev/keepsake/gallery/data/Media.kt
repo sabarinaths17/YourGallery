@@ -27,6 +27,8 @@ data class Media(
     val bucket: String,
     val path: String,
     val duration: Long,
+    /** When the system will erase a trashed item, in milliseconds; 0 if not trashed. */
+    val expires: Long = 0,
 )
 
 object MediaRepo {
@@ -46,6 +48,7 @@ object MediaRepo {
             MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
             MediaStore.MediaColumns.RELATIVE_PATH,
             MediaStore.MediaColumns.DURATION,
+            MediaStore.MediaColumns.DATE_EXPIRES,
         )
         val args = Bundle().apply {
             putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (1,3)")
@@ -60,11 +63,12 @@ object MediaRepo {
                 val taken = c.getLong(3).takeIf { it > 0 } ?: (c.getLong(4) * 1000)
                 out += Media(
                     id, ContentUris.withAppendedId(base, id), video, c.getString(2) ?: "", taken, c.getLong(5),
-                    c.getInt(6), c.getInt(7), c.getLong(8), c.getString(9) ?: "Other", c.getString(10) ?: "", c.getLong(11),
+                    c.getInt(6), c.getInt(7), c.getLong(8), c.getString(9) ?: "Other", c.getString(10) ?: "", c.getLong(11), if (trashed) c.getLong(12) * 1000 else 0,
                 )
             }
         }
-        out.sortBy { it.taken }
+        // Trash: the item with the least time left is first.
+        if (trashed) out.sortBy { it.expires } else out.sortBy { it.taken }
         out
     }
 }

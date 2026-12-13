@@ -1,5 +1,6 @@
 package dev.keepsake.gallery.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,7 +31,7 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun SearchScreen(state: AppState, onOpen: (List<Media>, Int) -> Unit) {
+fun SearchScreen(state: AppState, actions: MediaActions, onOpen: (List<Media>, Int) -> Unit) {
     val p = LocalPalette.current
     var query by rememberSaveable { mutableStateOf("") }
     val format = remember { SimpleDateFormat("d MMMM yyyy EEEE", Locale.getDefault()) }
@@ -41,6 +42,8 @@ fun SearchScreen(state: AppState, onOpen: (List<Media>, Int) -> Unit) {
             words.all { it in hay }
         }
     }
+    var selection by remember { mutableStateOf<Set<Long>?>(null) }
+    BackHandler(selection != null) { selection = null }
     Column(Modifier.fillMaxSize()) {
         Header("Search", state.indexing?.let { (done, total) -> "Reading photos: $done of $total" } ?: "")
         Row(
@@ -54,6 +57,10 @@ fun SearchScreen(state: AppState, onOpen: (List<Media>, Int) -> Unit) {
             }
         }
         if (query.isNotBlank()) Label("${results.size} results", Modifier.padding(16.dp), 13, color = p.secondary)
-        PhotoGrid(results, { onOpen(results, it) }, Modifier.fillMaxSize())
+        PhotoGrid(results, { onOpen(results, it) }, Modifier.weight(1f).fillMaxWidth(), selection = selection) { selection = it }
+        selection?.let { ids ->
+            Row(Modifier.fillMaxWidth(), Arrangement.Center) { TextButton("Cancel Selection") { selection = null } }
+            SelectionBar(results.filter { it.id in ids }, false, actions) { selection = null }
+        }
     }
 }

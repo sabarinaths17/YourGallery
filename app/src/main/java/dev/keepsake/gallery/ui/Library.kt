@@ -1,5 +1,7 @@
 package dev.keepsake.gallery.ui
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,14 +52,9 @@ fun LibraryScreen(state: AppState, actions: MediaActions, onOpen: (List<Media>, 
         if (media.isNotEmpty()) grid.scrollToItem(media.lastIndex)
     }
 
-    fun selected() = media.filter { it.id in selection.orEmpty() }
-    fun toggle(m: Media) {
-        val now = selection.orEmpty()
-        selection = if (m.id in now) now - m.id else now + m.id
-    }
-
     Column(Modifier.fillMaxSize()) {
         Header("Library", "${media.size} items") {
+            if (selection == null && mode == 2) TextButton("View") { GridOptions.menuOpen = true }
             TextButton(if (selection == null) "Select" else "Cancel") { selection = if (selection == null) emptySet() else null }
         }
         Segmented(listOf("All", "Images", "Videos"), filter, Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp)) {
@@ -65,38 +62,35 @@ fun LibraryScreen(state: AppState, actions: MediaActions, onOpen: (List<Media>, 
             selection = null
         }
         Box(Modifier.weight(1f)) {
-            if (mode == 2) {
-                PhotoGrid(media, { onOpen(media, it) }, Modifier.fillMaxSize(), grid, selection, ::toggle)
-            } else {
-                val format = remember(mode) { SimpleDateFormat(if (mode == 0) "yyyy" else "MMMM yyyy", Locale.getDefault()) }
-                val groups = remember(media, mode) {
-                    media.asReversed().groupBy { format.format(Date(it.taken)) }.toList()
-                }
-                LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(groups, key = { it.first }) { (title, list) ->
-                        Box(
-                            Modifier.padding(horizontal = 14.dp).fillMaxWidth().aspectRatio(1.3f).clip(RoundedCornerShape(16.dp))
-                                .tap {
-                                    val at = media.indexOfFirst { it.id == list.last().id }
-                                    mode = 2
-                                    scope.launch { grid.scrollToItem(at.coerceAtLeast(0)) }
-                                }
-                        ) {
-                            Thumb(list[list.size / 2], Modifier.fillMaxSize(), 1080)
-                            Label(title, Modifier.padding(14.dp), 24, FontWeight.Bold, Color.White)
+            Crossfade(mode, animationSpec = tween(220), label = "mode") { shownMode ->
+                if (shownMode == 2) {
+                    PhotoGrid(media, { onOpen(media, it) }, Modifier.fillMaxSize(), grid, selection) { selection = it }
+                } else {
+                    val format = remember(shownMode) { SimpleDateFormat(if (shownMode == 0) "yyyy" else "MMMM yyyy", Locale.getDefault()) }
+                    val groups = remember(media, shownMode) {
+                        media.asReversed().groupBy { format.format(Date(it.taken)) }.toList()
+                    }
+                    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(groups, key = { it.first }) { (title, list) ->
+                            Box(
+                                Modifier.padding(horizontal = 14.dp).fillMaxWidth().aspectRatio(1.3f).clip(RoundedCornerShape(16.dp))
+                                    .tap {
+                                        val at = media.indexOfFirst { it.id == list.last().id }
+                                        mode = 2
+                                        scope.launch { grid.scrollToItem(at.coerceAtLeast(0)) }
+                                    }
+                            ) {
+                                Thumb(list[list.size / 2], Modifier.fillMaxSize(), 1080)
+                                Label(title, Modifier.padding(14.dp), 24, FontWeight.Bold, Color.White)
+                            }
                         }
                     }
                 }
             }
             if (selection == null) Segmented(listOf("Years", "Months", "All"), mode, Modifier.align(Alignment.BottomCenter).padding(10.dp)) { mode = it }
         }
-        selection?.let { s ->
-            val p = LocalPalette.current
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Icon(Glyph.Share, Modifier.tap { actions.share(selected()) })
-                Label(if (s.isEmpty()) "Select Items" else "${s.size} Selected", weight = FontWeight.SemiBold, color = p.text)
-                Icon(Glyph.Trash, Modifier.tap { actions.delete(selected()); selection = null })
-            }
+        selection?.let { ids ->
+            SelectionBar(media.filter { it.id in ids }, false, actions) { selection = null }
         }
     }
 }

@@ -1,5 +1,6 @@
 package dev.keepsake.gallery.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,10 +18,14 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.keepsake.gallery.AppState
@@ -85,12 +90,25 @@ fun AlbumsScreen(state: AppState, onOpen: (Collection) -> Unit) {
 @Composable
 fun CollectionScreen(collection: Collection, actions: MediaActions, onBack: () -> Unit, onOpen: (List<Media>, Int) -> Unit) {
     val items = collection.items()
+    var selection by remember { mutableStateOf<Set<Long>?>(null) }
+    BackHandler(selection != null) { selection = null }
     Column(Modifier.fillMaxSize()) {
-        Header(collection.title, "${items.size} items", onBack) {
-            if (collection.isTrash && items.isNotEmpty()) TextButton("Restore All") { actions.restore(items) }
+        val note = if (collection.isTrash) "  ·  erased after 30 days" else ""
+        Header(collection.title, "${items.size} items$note", onBack) {
+            if (selection != null) TextButton("Select All") { selection = items.mapTo(HashSet()) { it.id } }
+            else if (collection.isTrash && items.isNotEmpty()) {
+                TextButton("Empty Trash", color = Color(0xFFFF3B30)) { actions.deleteForever(items) {} }
+            }
+            if (items.isNotEmpty() && selection == null) TextButton("View") { GridOptions.menuOpen = true }
+            if (items.isNotEmpty()) TextButton(if (selection == null) "Select" else "Cancel") {
+                selection = if (selection == null) emptySet() else null
+            }
         }
-        // Open at the newest, which is at the bottom.
-        val grid = rememberLazyGridState(items.lastIndex.coerceAtLeast(0))
-        PhotoGrid(items, { onOpen(items, it) }, Modifier.fillMaxSize(), grid)
+        // Albums open at the newest, at the bottom; the trash at what expires first, at the top.
+        val grid = rememberLazyGridState(if (collection.isTrash) 0 else items.lastIndex.coerceAtLeast(0))
+        PhotoGrid(items, { onOpen(items, it) }, Modifier.weight(1f).fillMaxWidth(), grid, selection) { selection = it }
+        selection?.let { ids ->
+            SelectionBar(items.filter { it.id in ids }, collection.isTrash, actions) { selection = null }
+        }
     }
 }
