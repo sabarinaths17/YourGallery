@@ -25,9 +25,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -52,16 +54,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -81,6 +87,7 @@ import dev.keepsake.gallery.ml.Vision
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private fun Context.toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
@@ -109,15 +116,29 @@ fun ViewerScreen(state: AppState, viewing: Viewing, actions: MediaActions, onClo
     var lifted by remember { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(current.id) { textMode = false; lifted = null; info = false; zoomed = false }
     BackHandler { if (lifted != null) lifted = null else if (info) info = false else onClose() }
+    // How far the picture has been pulled down, in pixels, on its way to closing.
+    var pull by remember { mutableFloatStateOf(0f) }
+    fun faded(height: Float) = (1f - pull / (height * 0.4f)).coerceIn(0f, 1f)
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        HorizontalPager(pager, Modifier.fillMaxSize(), key = { items[it].id }, userScrollEnabled = !zoomed, pageSpacing = 12.dp) { page ->
+    Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = faded(size.height)) }) {
+        HorizontalPager(
+            pager,
+            Modifier.fillMaxSize()
+                .swipeDownToClose(!zoomed && !info && lifted == null, { pull }, { pull = it }, onClose)
+                .graphicsLayer {
+                    translationY = pull
+                    val shrink = 1f - 0.3f * (pull / size.height).coerceIn(0f, 1f)
+                    scaleX = shrink
+                    scaleY = shrink
+                },
+            key = { items[it].id }, userScrollEnabled = !zoomed, pageSpacing = 12.dp,
+        ) { page ->
             val m = items[page]
             val active = page == pager.currentPage
             if (m.isVideo) VideoPage(m, active)
             else PhotoPage(m, active, textMode && active, { chrome = !chrome }, { zoomed = it }) { lifted = it }
         }
-        AnimatedVisibility(chrome, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(chrome && pull == 0f, enter = fadeIn(), exit = fadeOut()) {
             Row(
                 Modifier.fillMaxWidth().background(Color(0xB3000000)).statusBarsPadding().padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -130,7 +151,7 @@ fun ViewerScreen(state: AppState, viewing: Viewing, actions: MediaActions, onClo
                 if (!current.isVideo) Icon(Glyph.TextScan, Modifier.tap { textMode = !textMode }, if (textMode) Color(0xFF0A84FF) else Color.White)
             }
         }
-        AnimatedVisibility(chrome, Modifier.align(Alignment.BottomCenter), fadeIn(), fadeOut()) {
+        AnimatedVisibility(chrome && pull == 0f, Modifier.align(Alignment.BottomCenter), fadeIn(), fadeOut()) {
             Row(
                 Modifier.fillMaxWidth().background(Color(0xB3000000)).navigationBarsPadding().padding(16.dp),
                 Arrangement.SpaceBetween,
@@ -158,6 +179,48 @@ fun ViewerScreen(state: AppState, viewing: Viewing, actions: MediaActions, onClo
             enter = fadeIn() + scaleIn(spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow), initialScale = 0.7f),
             exit = fadeOut() + scaleOut(targetScale = 0.85f),
         ) { lastLifted?.let { LiftedPanel(it) { lifted = null } } }
+    }
+}
+
+/**
+ * Drags the picture down with the finger. Letting go far enough, or with a downward flick, closes it;
+ * otherwise it springs back. Sideways swipes stay with the pager, and pinch or zoomed panning stay with the photo.
+ */
+@Composable
+private fun Modifier.swipeDownToClose(enabled: Boolean, pull: () -> Float, onPull: (Float) -> Unit, onClose: () -> Unit): Modifier {
+    val active by rememberUpdatedState(enabled)
+    val close by rememberUpdatedState(onClose)
+    val scope = rememberCoroutineScope()
+    var springBack by remember { mutableStateOf<Job?>(null) }
+    return pointerInput(Unit) {
+        val far = 120.dp.toPx()
+        val flick = 900.dp.toPx()
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (!active) return@awaitEachGesture
+            springBack?.cancel()
+            val speed = VelocityTracker()
+            speed.addPosition(down.uptimeMillis, down.position)
+            // Consuming the move also stops a slow swipe from counting as a press and hold.
+            val start = awaitVerticalTouchSlopOrCancellation(down.id) { change, over ->
+                if (over > 0 && currentEvent.changes.count { it.pressed } == 1) {
+                    change.consume()
+                    onPull(over)
+                }
+            }
+            if (start == null) {
+                if (pull() > 0f) springBack = scope.launch { animate(pull(), 0f) { v, _ -> onPull(v) } }
+                return@awaitEachGesture
+            }
+            val released = verticalDrag(start.id) { change ->
+                speed.addPosition(change.uptimeMillis, change.position)
+                onPull((pull() + change.positionChange().y).coerceAtLeast(0f))
+                change.consume()
+            }
+            val velocity = speed.calculateVelocity().y
+            if (released && (pull() > far && velocity > -flick || velocity > flick && pull() > 0f)) close()
+            else springBack = scope.launch { animate(pull(), 0f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) { v, _ -> onPull(v) } }
+        }
     }
 }
 
