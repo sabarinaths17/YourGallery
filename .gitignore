@@ -7,3 +7,13 @@ local.properties
 *.aab
 *.keystore
 *.jks
+
+# Local notes and working files, never published
+CLAUDE.md
+.claude/
+SCRIPT.md
+reels/
+*.pem
+credentials*
+google-services.json
+.env*
