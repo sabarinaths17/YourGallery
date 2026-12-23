@@ -114,6 +114,7 @@ fun ViewerScreen(state: AppState, viewing: Viewing, actions: MediaActions, onClo
     var info by remember { mutableStateOf(false) }
     var textMode by remember { mutableStateOf(false) }
     var lifted by remember { mutableStateOf<Bitmap?>(null) }
+    var more by remember { mutableStateOf(false) }
     LaunchedEffect(current.id) { textMode = false; lifted = null; info = false; zoomed = false }
     BackHandler { if (lifted != null) lifted = null else if (info) info = false else onClose() }
     // How far the picture has been pulled down, in pixels, on its way to closing.
@@ -149,6 +150,7 @@ fun ViewerScreen(state: AppState, viewing: Viewing, actions: MediaActions, onClo
                     Label(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(current.taken)), size = 12, color = Color.LightGray)
                 }
                 if (!current.isVideo) Icon(Glyph.TextScan, Modifier.tap { textMode = !textMode }, if (textMode) Color(0xFF0A84FF) else Color.White)
+                if (!viewing.isTrash) Icon(Glyph.Trash, Modifier.padding(start = 18.dp).tap { actions.delete(listOf(current)) {} }, Color.White)
             }
         }
         AnimatedVisibility(chrome && pull == 0f, Modifier.align(Alignment.BottomCenter), fadeIn(), fadeOut()) {
@@ -165,12 +167,22 @@ fun ViewerScreen(state: AppState, viewing: Viewing, actions: MediaActions, onClo
                     val favorite = current.id in state.favorites
                     Icon(Glyph.Heart, Modifier.bounce { state.toggleFavorite(current) }, Color.White, filled = favorite)
                     Icon(Glyph.Info, Modifier.bounce { info = !info }, Color.White)
+                    Icon(Glyph.More, Modifier.bounce { more = true }, Color.White)
                     Icon(Glyph.Trash, Modifier.bounce { actions.delete(listOf(current)) {} }, Color.White)
                 }
             }
         }
         AnimatedVisibility(info, Modifier.align(Alignment.BottomCenter), slideInVertically { it }, slideOutVertically { it }) {
             InfoPanel(current, state.index[current.id]?.text.orEmpty(), Modifier) { info = false }
+        }
+        if (more) {
+            BackHandler { more = false }
+            ActionSheet(current.name.ifEmpty { "Photo" }, buildList {
+                add("Copy to Album…" to { actions.copyTo(listOf(current)) {} })
+                add("Move to Album…" to { actions.moveTo(listOf(current)) {} })
+                add("Open With…" to { actions.openWith(current) })
+                if (!current.isVideo) add("Set As…" to { actions.setAs(current) })
+            }) { more = false }
         }
         var lastLifted by remember { mutableStateOf<Bitmap?>(null) }
         lifted?.let { lastLifted = it }

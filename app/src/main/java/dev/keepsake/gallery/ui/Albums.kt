@@ -53,7 +53,10 @@ fun AlbumsScreen(state: AppState, onOpen: (Collection) -> Unit) {
     )
 
     Column(Modifier.fillMaxSize()) {
-        Header("Albums") { ViewButton { GridOptions.menu = GridKind.Albums } }
+        Header("Albums") {
+            BinButton { onOpen(Collection("Recently Deleted", { state.trash }, true)) }
+            ViewButton { GridOptions.menu = GridKind.Albums }
+        }
         LazyVerticalGrid(
             GridCells.Fixed(GridOptions.albumColumns), Modifier.fillMaxSize().padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -93,18 +96,18 @@ fun CollectionScreen(collection: Collection, actions: MediaActions, onBack: () -
     var selection by remember { mutableStateOf<Set<Long>?>(null) }
     BackHandler(selection != null) { selection = null }
     Column(Modifier.fillMaxSize()) {
-        val note = if (collection.isTrash) "  ·  erased after 30 days" else ""
-        Header(collection.title, "${items.size} items$note", onBack) {
+        val note = if (collection.isTrash) "  ·  kept until you empty the bin" else ""
+        Header(collection.title, "${items.size} ${if (items.size == 1) "item" else "items"}$note", onBack) {
             if (selection != null) TextButton("Select All") { selection = items.mapTo(HashSet()) { it.id } }
             else if (collection.isTrash && items.isNotEmpty()) {
-                TextButton("Empty Trash", color = Color(0xFFFF3B30)) { actions.deleteForever(items) {} }
+                TextButton("Empty Bin", color = Color(0xFFFF3B30)) { actions.deleteForever(items) {} }
             }
             if (items.isNotEmpty() && selection == null) ViewButton { GridOptions.menu = GridKind.Photos }
             if (items.isNotEmpty()) TextButton(if (selection == null) "Select" else "Cancel") {
                 selection = if (selection == null) emptySet() else null
             }
         }
-        // Albums open at the newest, at the bottom; the trash at what expires first, at the top.
+        // Albums open at the newest, at the bottom; the bin at what was binned last, at the top.
         val grid = rememberLazyGridState(if (collection.isTrash) 0 else items.lastIndex.coerceAtLeast(0))
         PhotoGrid(items, { onOpen(items, it) }, Modifier.weight(1f).fillMaxWidth(), grid, selection) { selection = it }
         selection?.let { ids ->

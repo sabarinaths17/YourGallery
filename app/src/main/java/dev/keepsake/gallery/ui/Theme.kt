@@ -79,6 +79,12 @@ fun ViewButton(onClick: () -> Unit) {
     Icon(Glyph.Grid, Modifier.bounce(onClick).semantics { contentDescription = "View options" }.padding(8.dp), size = 22.dp)
 }
 
+/** The trash can in a header corner that opens the bin. */
+@Composable
+fun BinButton(onClick: () -> Unit) {
+    Icon(Glyph.Trash, Modifier.bounce(onClick).semantics { contentDescription = "Recently deleted" }.padding(8.dp), size = 22.dp)
+}
+
 /** The small rounded button that floats over photos. */
 @Composable
 fun Pill(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {

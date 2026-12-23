@@ -25,8 +25,11 @@ class AppState(private val context: Context) {
     var granted by mutableStateOf(false)
     var media by mutableStateOf(emptyList<Media>())
         private set
+    /** The in-app bin, newest first. These are hidden from everything else but still on the phone. */
     var trash by mutableStateOf(emptyList<Media>())
         private set
+    private var all = emptyList<Media>()
+    private var binned = emptyMap<Long, Long>()
     var favorites by mutableStateOf(emptySet<Long>())
         private set
     var index by mutableStateOf(emptyMap<Long, Indexed>())
@@ -44,11 +47,39 @@ class AppState(private val context: Context) {
     fun refresh() {
         if (!granted) return
         scope.launch {
-            media = MediaRepo.load(context)
-            trash = MediaRepo.load(context, trashed = true)
+            all = MediaRepo.load(context)
+            binned = withContext(Dispatchers.IO) {
+                val saved = store.binned()
+                // Forget photos that were deleted for good, here or in another app.
+                val present = all.mapTo(HashSet()) { it.id }
+                val gone = saved.keys.filter { it !in present }
+                if (gone.isNotEmpty()) store.unbin(gone)
+                saved - gone.toSet()
+            }
+            split()
             favorites = withContext(Dispatchers.IO) { store.favorites() }
             startIndexing()
         }
+    }
+
+    private fun split() {
+        media = all.filter { it.id !in binned }
+        trash = all.filter { it.id in binned }.map { it.copy(expires = binned.getValue(it.id)) }.sortedByDescending { it.expires }
+    }
+
+    /** Hides photos in the bin at once, with no system dialog. */
+    fun moveToBin(list: List<Media>) {
+        val now = System.currentTimeMillis()
+        binned = binned + list.associate { it.id to now }
+        split()
+        scope.launch(Dispatchers.IO) { store.bin(list.map { it.id }, now) }
+    }
+
+    fun restore(list: List<Media>) {
+        val ids = list.mapTo(HashSet()) { it.id }
+        binned = binned - ids
+        split()
+        scope.launch(Dispatchers.IO) { store.unbin(ids) }
     }
 
     fun toggleFavorite(m: Media) {

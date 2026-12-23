@@ -17,7 +17,15 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.key
 import androidx.compose.ui.unit.IntOffset
 import android.app.Activity
+import android.content.ContentValues
 import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import android.os.Bundle
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.os.Build
 import android.provider.MediaStore
 import android.widget.Toast
@@ -48,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.keepsake.gallery.AppState
 import dev.keepsake.gallery.MainActivity
+import dev.keepsake.gallery.data.Copier
 import dev.keepsake.gallery.data.Media
 
 /** A titled set of photos, optionally the system trash. */
@@ -57,12 +66,16 @@ class Viewing(val items: List<Media>, val start: Int, val isTrash: Boolean = fal
 
 /** Actions that need the system's confirmation dialog. */
 class MediaActions(
-    /** Asks whether to move to the bin (kept 30 days) or delete for good. */
+    /** Asks whether to move to the bin (kept until it is emptied) or delete for good. */
     val delete: (List<Media>, () -> Unit) -> Unit,
     val moveToBin: (List<Media>, () -> Unit) -> Unit,
     val restore: (List<Media>, () -> Unit) -> Unit,
     val deleteForever: (List<Media>, () -> Unit) -> Unit,
     val share: (List<Media>) -> Unit,
+    val copyTo: (List<Media>, () -> Unit) -> Unit,
+    val moveTo: (List<Media>, () -> Unit) -> Unit,
+    val openWith: (Media) -> Unit,
+    val setAs: (Media) -> Unit,
 )
 
 // Android refuses very large requests in one go.
@@ -87,23 +100,48 @@ fun App(state: AppState) = KeepsakeTheme {
     var open by remember { mutableStateOf<Collection?>(null) }
     var viewing by remember { mutableStateOf<Viewing?>(null) }
     var pendingDelete by remember { mutableStateOf<Pair<List<Media>, () -> Unit>?>(null) }
+    var pendingAlbum by remember { mutableStateOf<Triple<List<Media>, Boolean, () -> Unit>?>(null) }
 
+    val scope = rememberCoroutineScope()
     val actions = remember {
         fun ask(list: List<Media>, done: () -> Unit, request: (List<android.net.Uri>) -> android.app.PendingIntent) {
             if (list.size > BATCH) Toast.makeText(context, "Doing the first $BATCH; repeat for the rest.", Toast.LENGTH_LONG).show()
             afterConfirm = done
             confirm.launch(IntentSenderRequest.Builder(request(list.take(BATCH).map { it.uri }).intentSender).build())
         }
+        // Deleting for good needs Android's say-so for photos other apps own: ask for write access
+        // once (one dialog for the whole batch), then delete ourselves.
+        fun erase(list: List<Media>, done: () -> Unit, stage: Int = 0) {
+            scope.launch {
+                val failed = withContext(Dispatchers.IO) {
+                    list.filter { m -> !runCatching { context.contentResolver.delete(m.uri, null, null) > 0 }.getOrDefault(false) }
+                }
+                state.refresh()
+                if (failed.isEmpty()) done()
+                else if (Build.VERSION.SDK_INT >= 30 && stage == 0) {
+                    ask(failed, { erase(failed, done, 1) }) { MediaStore.createWriteRequest(context.contentResolver, it) }
+                } else if (Build.VERSION.SDK_INT >= 30) ask(failed, done) { MediaStore.createDeleteRequest(context.contentResolver, it) }
+                else Toast.makeText(context, "${failed.size} could not be deleted.", Toast.LENGTH_LONG).show()
+            }
+        }
         MediaActions(
             delete = { list, done -> if (list.isNotEmpty()) pendingDelete = list to done },
-            moveToBin = { list, done ->
-                if (Build.VERSION.SDK_INT >= 30 && list.isNotEmpty()) ask(list, done) { MediaStore.createTrashRequest(context.contentResolver, it, true) }
+            moveToBin = { list, done -> if (list.isNotEmpty()) { state.moveToBin(list); done() } },
+            restore = { list, done -> if (list.isNotEmpty()) { state.restore(list); done() } },
+            deleteForever = { list, done -> if (list.isNotEmpty()) erase(list, done) },
+            copyTo = { list, done -> if (list.isNotEmpty()) pendingAlbum = Triple(list, false, done) },
+            moveTo = { list, done -> if (list.isNotEmpty()) pendingAlbum = Triple(list, true, done) },
+            openWith = { m ->
+                runCatching {
+                    context.startActivity(Intent.createChooser(
+                        Intent(Intent.ACTION_VIEW).setDataAndType(m.uri, if (m.isVideo) "video/*" else "image/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Open with"))
+                }
             },
-            restore = { list, done ->
-                if (Build.VERSION.SDK_INT >= 30 && list.isNotEmpty()) ask(list, done) { MediaStore.createTrashRequest(context.contentResolver, it, false) }
-            },
-            deleteForever = { list, done ->
-                if (Build.VERSION.SDK_INT >= 30 && list.isNotEmpty()) ask(list, done) { MediaStore.createDeleteRequest(context.contentResolver, it) }
+            setAs = { m ->
+                runCatching {
+                    context.startActivity(Intent.createChooser(
+                        Intent(Intent.ACTION_ATTACH_DATA).setDataAndType(m.uri, "image/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Set as"))
+                }
             },
             share = { list ->
                 if (list.isNotEmpty()) {
@@ -153,7 +191,7 @@ fun App(state: AppState) = KeepsakeTheme {
                     Box(Modifier.fillMaxSize().background(p.background)) {
                         when {
                             current != null -> CollectionScreen(current, actions, { open = null }) { list, i -> viewing = Viewing(list, i, current.isTrash) }
-                            shownTab == 0 -> LibraryScreen(state, actions) { list, i -> viewing = Viewing(list, i) }
+                            shownTab == 0 -> LibraryScreen(state, actions, { open = Collection("Recently Deleted", { state.trash }, true) }) { list, i -> viewing = Viewing(list, i) }
                             shownTab == 1 -> AlbumsScreen(state) { open = it }
                             shownTab == 2 -> StickersScreen()
                             else -> SearchScreen(state, actions) { list, i -> viewing = Viewing(list, i) }
@@ -196,18 +234,25 @@ fun App(state: AppState) = KeepsakeTheme {
             ActionSheet("Grid view", rows) { GridOptions.menu = null }
         }
         pendingDelete?.let { (list, done) ->
-            // Android 10 has no system bin, so deleting there is always permanent.
-            val choices = if (Build.VERSION.SDK_INT >= 30) listOf(
-                "Move to Bin" to { actions.moveToBin(list, done) },
-                "Delete Permanently" to { actions.deleteForever(list, done) },
-            ) else listOf("Delete Permanently" to {
-                list.forEach { runCatching { context.contentResolver.delete(it.uri, null, null) } }
-                state.refresh()
-                done()
-            })
             val what = if (list.size == 1) "this item" else "${list.size} items"
             BackHandler { pendingDelete = null }
-            ActionSheet("Delete $what? The bin keeps items for 30 days.".takeIf { Build.VERSION.SDK_INT >= 30 } ?: "Delete $what? This cannot be undone.", choices) { pendingDelete = null }
+            ActionSheet(
+                "Delete $what? The bin keeps items until you empty it.",
+                listOf("Move to Bin" to { actions.moveToBin(list, done) }, "Delete Permanently" to { actions.deleteForever(list, done) }),
+            ) { pendingDelete = null }
+        }
+        pendingAlbum?.let { (list, move, done) ->
+            AlbumPicker(state, if (move) "Move to album" else "Copy to album", list.mapTo(HashSet()) { it.bucket }.takeIf { move } ?: emptySet(), { dest ->
+                pendingAlbum = null
+                scope.launch {
+                    val copied = Copier.copy(context, list, dest)
+                    state.refresh()
+                    val noun = if (copied.size == 1) "1 item" else "${copied.size} items"
+                    if (copied.size < list.size) Toast.makeText(context, "${list.size - copied.size} could not be copied.", Toast.LENGTH_LONG).show()
+                    else Toast.makeText(context, "Copied $noun to ${dest.name}", Toast.LENGTH_SHORT).show()
+                    if (move && copied.isNotEmpty()) actions.deleteForever(copied, done) else if (copied.isNotEmpty()) done()
+                }
+            }) { pendingAlbum = null }
         }
     }
 }

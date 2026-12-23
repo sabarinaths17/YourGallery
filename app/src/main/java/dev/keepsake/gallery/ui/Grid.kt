@@ -78,10 +78,10 @@ fun Thumb(media: Media, modifier: Modifier = Modifier, px: Int = 320, scale: Con
             "%d:%02d".format(media.duration / 60000, media.duration / 1000 % 60),
             Modifier.align(Alignment.BottomEnd).padding(4.dp), 12, color = Color.White,
         )
-        // Only trashed items carry an expiry date.
+        // Only binned items carry the time they were binned; show how long ago.
         if (media.expires > 0) {
-            val days = ((media.expires - System.currentTimeMillis() + 86_399_999) / 86_400_000).coerceAtLeast(0)
-            Label("${days}d", Modifier.align(Alignment.BottomStart).padding(4.dp), 12, FontWeight.Bold, Color.White)
+            val days = ((System.currentTimeMillis() - media.expires) / 86_400_000).coerceAtLeast(0)
+            Label(if (days == 0L) "Today" else "${days}d", Modifier.align(Alignment.BottomStart).padding(4.dp), 12, FontWeight.Bold, Color.White)
         }
     }
 }
@@ -240,7 +240,17 @@ fun SelectionBar(chosen: List<Media>, isTrash: Boolean, actions: MediaActions, o
     Appear(slideInVertically { it } + fadeIn()) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         if (isTrash) TextButton("Restore") { actions.restore(chosen, onDone) }
-        else Icon(Glyph.Share, Modifier.tap { actions.share(chosen) })
+        else {
+            var more by remember { mutableStateOf(false) }
+            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                Icon(Glyph.Share, Modifier.tap { actions.share(chosen) })
+                Icon(Glyph.More, Modifier.tap { if (chosen.isNotEmpty()) more = true })
+            }
+            if (more) ActionSheet("${chosen.size} selected", listOf(
+                "Copy to Album…" to { actions.copyTo(chosen, onDone) },
+                "Move to Album…" to { actions.moveTo(chosen, onDone) },
+            )) { more = false }
+        }
         Label(if (chosen.isEmpty()) "Select Items" else "${chosen.size} Selected", weight = FontWeight.SemiBold, color = p.text)
         if (isTrash) TextButton("Delete", color = Color(0xFFFF3B30)) { actions.deleteForever(chosen, onDone) }
         else Icon(Glyph.Trash, Modifier.tap { actions.delete(chosen, onDone) })

@@ -8,13 +8,37 @@ import android.database.sqlite.SQLiteOpenHelper
 data class Indexed(val modified: Long, val text: String, val faces: Int)
 
 /** Favorites and the on-device search index. Nothing here leaves the phone. */
-class Store(context: Context) : SQLiteOpenHelper(context, "keepsake.db", null, 1) {
+class Store(context: Context) : SQLiteOpenHelper(context, "keepsake.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE favorite(id INTEGER PRIMARY KEY)")
         db.execSQL("CREATE TABLE idx(id INTEGER PRIMARY KEY, modified INTEGER, text TEXT, faces INTEGER)")
+        db.execSQL("CREATE TABLE bin(id INTEGER PRIMARY KEY, at INTEGER)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
+        if (old < 2) db.execSQL("CREATE TABLE IF NOT EXISTS bin(id INTEGER PRIMARY KEY, at INTEGER)")
+    }
+
+    /** Photos hidden in our own bin, with when each was binned. The files stay where they are. */
+    fun binned(): Map<Long, Long> = readableDatabase.rawQuery("SELECT id, at FROM bin", null).use { c ->
+        buildMap { while (c.moveToNext()) put(c.getLong(0), c.getLong(1)) }
+    }
+
+    fun bin(ids: Collection<Long>, at: Long) = writableDatabase.run {
+        beginTransaction()
+        try {
+            ids.forEach { insertWithOnConflict("bin", null, ContentValues().apply { put("id", it); put("at", at) }, SQLiteDatabase.CONFLICT_REPLACE) }
+            setTransactionSuccessful()
+        } finally { endTransaction() }
+    }
+
+    fun unbin(ids: Collection<Long>) = writableDatabase.run {
+        beginTransaction()
+        try {
+            ids.forEach { delete("bin", "id=?", arrayOf(it.toString())) }
+            setTransactionSuccessful()
+        } finally { endTransaction() }
+    }
 
     fun favorites(): Set<Long> = readableDatabase.rawQuery("SELECT id FROM favorite", null).use { c ->
         buildSet { while (c.moveToNext()) add(c.getLong(0)) }

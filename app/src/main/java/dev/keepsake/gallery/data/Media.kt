@@ -27,7 +27,7 @@ data class Media(
     val bucket: String,
     val path: String,
     val duration: Long,
-    /** When the system will erase a trashed item, in milliseconds; 0 if not trashed. */
+    /** When an item was moved to the in-app bin, in milliseconds; 0 if not binned. */
     val expires: Long = 0,
 )
 
@@ -67,8 +67,8 @@ object MediaRepo {
                 )
             }
         }
-        // Trash: the item with the least time left is first.
-        if (trashed) out.sortBy { it.expires } else out.sortBy { it.taken }
+        // Trash: most recently binned first (it has the most time left).
+        if (trashed) out.sortByDescending { it.expires } else out.sortBy { it.taken }
         out
     }
 }

@@ -37,7 +37,7 @@ import java.util.Locale
 import kotlinx.coroutines.launch
 
 @Composable
-fun LibraryScreen(state: AppState, actions: MediaActions, onOpen: (List<Media>, Int) -> Unit) {
+fun LibraryScreen(state: AppState, actions: MediaActions, onOpenBin: () -> Unit, onOpen: (List<Media>, Int) -> Unit) {
     var mode by remember { mutableStateOf(2) }
     var selection by remember { mutableStateOf<Set<Long>?>(null) }
     var filter by remember { mutableStateOf(0) }
@@ -56,7 +56,10 @@ fun LibraryScreen(state: AppState, actions: MediaActions, onOpen: (List<Media>, 
 
     Column(Modifier.fillMaxSize()) {
         Header("Library", "${media.size} items") {
-            if (selection == null) ViewButton { mode = 2; GridOptions.menu = GridKind.Photos }
+            if (selection == null) {
+                BinButton(onOpenBin)
+                ViewButton { mode = 2; GridOptions.menu = GridKind.Photos }
+            }
             TextButton(if (selection == null) "Select" else "Cancel") { selection = if (selection == null) emptySet() else null }
         }
         Segmented(listOf("All", "Images", "Videos"), filter, Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp)) {
