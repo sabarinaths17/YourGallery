@@ -8,7 +8,7 @@ An iPhone-style gallery for Android. No ads, nothing to pay.
 - Library, albums, video and favourites
 - Press and hold to lift a person or object into a sticker
 - WhatsApp sticker pack and templates
-- Search text inside photos (English and Devanagari)
+- Search text inside photos (English and Devanagari), with filters for type, favourites, text, people, year and album
 - Grid from 1 to 9 photos across, multi-select
 - A bin inside the app: delete and restore instantly, empty it when you are sure
 - Copy or move photos to any album, or a new one
