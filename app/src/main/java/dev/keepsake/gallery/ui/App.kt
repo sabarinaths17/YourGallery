@@ -18,6 +18,7 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.unit.IntOffset
 import android.app.Activity
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -113,8 +114,13 @@ fun App(state: AppState) = KeepsakeTheme {
         // once (one dialog for the whole batch), then delete ourselves.
         fun erase(list: List<Media>, done: () -> Unit, stage: Int = 0) {
             scope.launch {
+                // With "All files access" Android lets us delete any photo directly, with no dialog.
                 val failed = withContext(Dispatchers.IO) {
-                    list.filter { m -> !runCatching { context.contentResolver.delete(m.uri, null, null) > 0 }.getOrDefault(false) }
+                    val all = Build.VERSION.SDK_INT >= 30 && android.os.Environment.isExternalStorageManager()
+                    list.filter { m ->
+                        val gone = runCatching { context.contentResolver.delete(m.uri, null, null) > 0 }.getOrDefault(false)
+                        !gone && !(all && runCatching { java.io.File(m.path).delete().also { if (it) context.contentResolver.delete(m.uri, null, null) } }.getOrDefault(false))
+                    }
                 }
                 state.refresh()
                 if (failed.isEmpty()) done()
@@ -128,7 +134,19 @@ fun App(state: AppState) = KeepsakeTheme {
             delete = { list, done -> if (list.isNotEmpty()) pendingDelete = list to done },
             moveToBin = { list, done -> if (list.isNotEmpty()) { state.moveToBin(list); done() } },
             restore = { list, done -> if (list.isNotEmpty()) { state.restore(list); done() } },
-            deleteForever = { list, done -> if (list.isNotEmpty()) erase(list, done) },
+            deleteForever = { list, done ->
+                if (list.isNotEmpty()) {
+                    val prefs = context.getSharedPreferences("app", Context.MODE_PRIVATE)
+                    if (Build.VERSION.SDK_INT >= 30 && !android.os.Environment.isExternalStorageManager() && !prefs.getBoolean("offeredAllFiles", false)) {
+                        // Once: offer the setting that removes Android's extra delete prompts.
+                        prefs.edit().putBoolean("offeredAllFiles", true).apply()
+                        Toast.makeText(context, "Turn on \"Allow access to manage all files\" to delete without extra prompts, then delete again. Press back to keep the prompts.", Toast.LENGTH_LONG).show()
+                        runCatching {
+                            context.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, android.net.Uri.parse("package:${context.packageName}")))
+                        }
+                    } else erase(list, done)
+                }
+            },
             copyTo = { list, done -> if (list.isNotEmpty()) pendingAlbum = Triple(list, false, done) },
             moveTo = { list, done -> if (list.isNotEmpty()) pendingAlbum = Triple(list, true, done) },
             openWith = { m ->

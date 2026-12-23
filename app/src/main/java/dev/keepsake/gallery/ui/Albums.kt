@@ -4,6 +4,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -38,11 +42,14 @@ fun AlbumsScreen(state: AppState, onOpen: (Collection) -> Unit) {
     val p = LocalPalette.current
     val media = state.media
     // All images and all videos come first, then one album per folder.
-    val albums = remember(media) {
+    val haptic = LocalHapticFeedback.current
+    val albums = remember(media, state.pinned) {
         val everything = listOf<Pair<String, (Media) -> Boolean>>("All Images" to { !it.isVideo }, "All Videos" to { it.isVideo })
         val folders = media.asReversed().groupBy { it.bucket }.toList().sortedByDescending { it.second.size }
             .map { (name, _) -> name to { m: Media -> m.bucket == name } }
-        (everything + folders).map { (name, matches) -> Triple(name, matches, media.filter(matches)) }
+        val all = (everything + folders).map { (name, matches) -> Triple(name, matches, media.filter(matches)) }
+        // Pinned albums come first, in their usual order.
+        all.filter { it.first in state.pinned } + all.filter { it.first !in state.pinned }
     }
     val utilities = listOf(
         Utility(Glyph.Heart, "Favorites", { state.media.filter { it.id in state.favorites } }),
@@ -53,7 +60,8 @@ fun AlbumsScreen(state: AppState, onOpen: (Collection) -> Unit) {
     )
 
     Column(Modifier.fillMaxSize()) {
-        Header("Albums") {
+        Header("Albums", "Touch and hold an album to pin it") {
+            FavoritesButton { onOpen(Collection("Favorites", { state.media.filter { it.id in state.favorites } })) }
             BinButton { onOpen(Collection("Recently Deleted", { state.trash }, true)) }
             ViewButton { GridOptions.menu = GridKind.Albums }
         }
@@ -62,9 +70,20 @@ fun AlbumsScreen(state: AppState, onOpen: (Collection) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             itemsIndexed(albums, key = { i, album -> "$i:${album.first}" }) { _, (name, matches, list) ->
-                Column(Modifier.tap { onOpen(Collection(name, { state.media.filter(matches) })) }) {
+                val isPinned = name in state.pinned
+                Column(Modifier.pointerInput(name) {
+                    detectTapGestures(
+                        onTap = { onOpen(Collection(name, { state.media.filter(matches) })) },
+                        onLongPress = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); state.togglePin(name) },
+                    )
+                }) {
                     val cover = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp))
-                    if (list.isEmpty()) Box(cover.background(p.card)) else Thumb(list.last(), cover, 540)
+                    Box(cover) {
+                        if (list.isEmpty()) Box(Modifier.fillMaxSize().background(p.card)) else Thumb(list.last(), Modifier.fillMaxSize(), 540)
+                        if (isPinned) Box(Modifier.padding(6.dp).clip(RoundedCornerShape(50)).background(Color(0x99333336)).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                            Label("Pinned", size = 12, weight = FontWeight.SemiBold, color = Color.White)
+                        }
+                    }
                     Label(name, size = 15, maxLines = 1)
                     Label("${list.size}", size = 15, color = p.secondary)
                 }
@@ -92,7 +111,8 @@ fun AlbumsScreen(state: AppState, onOpen: (Collection) -> Unit) {
 
 @Composable
 fun CollectionScreen(collection: Collection, actions: MediaActions, onBack: () -> Unit, onOpen: (List<Media>, Int) -> Unit) {
-    val items = collection.items()
+    // Newest first, except the bin, which already lists what was binned last first.
+    val items = collection.items().let { if (collection.isTrash) it else it.asReversed() }
     var selection by remember { mutableStateOf<Set<Long>?>(null) }
     BackHandler(selection != null) { selection = null }
     Column(Modifier.fillMaxSize()) {
@@ -107,8 +127,7 @@ fun CollectionScreen(collection: Collection, actions: MediaActions, onBack: () -
                 selection = if (selection == null) emptySet() else null
             }
         }
-        // Albums open at the newest, at the bottom; the bin at what was binned last, at the top.
-        val grid = rememberLazyGridState(if (collection.isTrash) 0 else items.lastIndex.coerceAtLeast(0))
+        val grid = rememberLazyGridState()
         PhotoGrid(items, { onOpen(items, it) }, Modifier.weight(1f).fillMaxWidth(), grid, selection) { selection = it }
         selection?.let { ids ->
             SelectionBar(items.filter { it.id in ids }, collection.isTrash, actions) { selection = null }

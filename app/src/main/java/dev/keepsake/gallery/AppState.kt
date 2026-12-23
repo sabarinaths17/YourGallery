@@ -32,6 +32,8 @@ class AppState(private val context: Context) {
     private var binned = emptyMap<Long, Long>()
     var favorites by mutableStateOf(emptySet<Long>())
         private set
+    var pinned by mutableStateOf(emptySet<String>())
+        private set
     var index by mutableStateOf(emptyMap<Long, Indexed>())
         private set
     var indexing by mutableStateOf<Pair<Int, Int>?>(null)
@@ -58,6 +60,7 @@ class AppState(private val context: Context) {
             }
             split()
             favorites = withContext(Dispatchers.IO) { store.favorites() }
+            pinned = withContext(Dispatchers.IO) { store.pinned() }
             startIndexing()
         }
     }
@@ -80,6 +83,12 @@ class AppState(private val context: Context) {
         binned = binned - ids
         split()
         scope.launch(Dispatchers.IO) { store.unbin(ids) }
+    }
+
+    fun togglePin(album: String) {
+        val on = album !in pinned
+        pinned = if (on) pinned + album else pinned - album
+        scope.launch(Dispatchers.IO) { store.setPinned(album, on) }
     }
 
     fun toggleFavorite(m: Media) {

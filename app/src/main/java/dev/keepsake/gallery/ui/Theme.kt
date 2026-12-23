@@ -79,6 +79,12 @@ fun ViewButton(onClick: () -> Unit) {
     Icon(Glyph.Grid, Modifier.bounce(onClick).semantics { contentDescription = "View options" }.padding(8.dp), size = 22.dp)
 }
 
+/** The heart in a header corner that opens Favorites. */
+@Composable
+fun FavoritesButton(onClick: () -> Unit) {
+    Icon(Glyph.Heart, Modifier.bounce(onClick).semantics { contentDescription = "Favorites" }.padding(8.dp), size = 22.dp)
+}
+
 /** The trash can in a header corner that opens the bin. */
 @Composable
 fun BinButton(onClick: () -> Unit) {

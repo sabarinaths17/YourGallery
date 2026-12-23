@@ -12,6 +12,7 @@ An iPhone-style gallery for Android. No ads, nothing to pay.
 - Grid from 1 to 9 photos across, multi-select
 - A bin inside the app: delete and restore instantly, empty it when you are sure
 - Copy or move photos to any album, or a new one
+- Pin albums to the top, a heart in the Albums header for favourites, newest photos first
 
 No photo editing and no grouping by person yet.
 

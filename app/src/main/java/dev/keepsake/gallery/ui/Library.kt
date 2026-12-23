@@ -42,17 +42,13 @@ fun LibraryScreen(state: AppState, actions: MediaActions, onOpenBin: () -> Unit,
     var selection by remember { mutableStateOf<Set<Long>?>(null) }
     var filter by remember { mutableStateOf(0) }
     val media = remember(state.media, filter) {
-        if (filter == 0) state.media else state.media.filter { it.isVideo == (filter == 2) }
+        // Newest first: the latest photos are at the top and older ones are further down.
+        (if (filter == 0) state.media else state.media.filter { it.isVideo == (filter == 2) }).asReversed()
     }
     // Each filter has its own grid, so nothing of the previous one is carried over.
-    val grid = remember(filter) { LazyGridState(media.lastIndex.coerceAtLeast(0)) }
+    val grid = remember(filter) { LazyGridState(0) }
     val scope = rememberCoroutineScope()
     BackHandler(selection != null) { selection = null }
-
-    // Newest at the bottom, like the iPhone library: jump there on load and when the filter changes.
-    LaunchedEffect(grid, media.isNotEmpty()) {
-        if (media.isNotEmpty()) grid.scrollToItem(media.lastIndex)
-    }
 
     Column(Modifier.fillMaxSize()) {
         Header("Library", "${media.size} items") {
@@ -75,14 +71,14 @@ fun LibraryScreen(state: AppState, actions: MediaActions, onOpenBin: () -> Unit,
                 } else {
                     val format = remember(shownMode) { SimpleDateFormat(if (shownMode == 0) "yyyy" else "MMMM yyyy", Locale.getDefault()) }
                     val groups = remember(media, shownMode) {
-                        media.asReversed().groupBy { format.format(Date(it.taken)) }.toList()
+                        media.groupBy { format.format(Date(it.taken)) }.toList()
                     }
                     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(groups, key = { it.first }) { (title, list) ->
                             Box(
                                 Modifier.padding(horizontal = 14.dp).fillMaxWidth().aspectRatio(1.3f).clip(RoundedCornerShape(16.dp))
                                     .tap {
-                                        val at = media.indexOfFirst { it.id == list.last().id }
+                                        val at = media.indexOfFirst { it.id == list.first().id }
                                         mode = 2
                                         scope.launch { grid.scrollToItem(at.coerceAtLeast(0)) }
                                     }
